@@ -1,20 +1,10 @@
-//! HTTP/1.1 message-head parsing and body framing, from first principles.
-//!
-//! TCP hands us an undifferentiated byte stream. Everything in this module
-//! exists to answer two questions about that stream:
-//!   1. Where does the message head (request/status line + headers) end?
-//!   2. Given the head, how do we know where the body ends?
+//! HTTP/1.1 message heads and body framing: where the head ends, and where the body ends.
 
 use std::io;
 
-/// Hard cap on the head (request line + all headers). Anything larger is
-/// almost certainly an attack or a broken client, and unbounded buffering
-/// of unauthenticated input is how proxies get OOM-killed.
+/// Cap on request line plus headers: unbounded buffering of untrusted input is an OOM risk.
 pub const MAX_HEAD_BYTES: usize = 16 * 1024;
 
-/// A parsed request head. Header values borrow nothing: for Level 1 we pay
-/// the allocation cost for owned Strings and keep lifetimes out of the
-/// picture. (Zero-copy parsing is a Level 7 optimization.)
 #[derive(Debug)]
 pub struct RequestHead {
     pub method: String,
@@ -24,7 +14,6 @@ pub struct RequestHead {
     pub headers: Vec<(String, String)>,
 }
 
-/// A parsed response head from the backend.
 #[derive(Debug)]
 pub struct ResponseHead {
     pub version: Version,
@@ -48,20 +37,14 @@ impl Version {
     }
 }
 
-/// How the message body is delimited on the wire. Deciding this correctly is
-/// the single most security-sensitive piece of parsing a proxy does: when a
-/// proxy and a backend disagree about where a body ends, the leftover bytes
-/// become a smuggled second request.
+/// How a body is delimited. If proxy and backend disagree, the leftover bytes are a smuggled request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyFraming {
-    /// No body at all (e.g. GET without length, or a 204/304 response).
     None,
-    /// Exactly N bytes follow the head.
     Length(u64),
-    /// Hex-sized chunks until a zero-size chunk ("0\r\n\r\n").
+    /// Hex-sized chunks until a zero-size chunk.
     Chunked,
-    /// Body runs until the peer closes the connection. Only legal for
-    /// responses (a request delimited by close could never be answered).
+    /// Until the peer closes. Responses only.
     UntilClose,
 }
 
@@ -69,9 +52,7 @@ fn invalid(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
-/// Locate the end of the head: the byte index just past the first
-/// `\r\n\r\n`. Returns None if the terminator hasn't arrived yet, which
-/// tells the caller to read more bytes and try again.
+/// Index just past the first `\r\n\r\n`, or `None` if more bytes are needed.
 pub fn find_head_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
@@ -84,16 +65,7 @@ fn parse_version(s: &str) -> io::Result<Version> {
     }
 }
 
-/// Split a message head into its lines, terminating at the first blank
-/// line, requiring strict CRLF line endings.
-///
-/// We do NOT use `str::lines()`: it treats a bare `\n` (without a preceding
-/// `\r`) as a line break and silently swallows a stray `\r`. That leniency
-/// is a request-smuggling vector — if we accept `Foo: bar\nEvil: x` as two
-/// headers but the backend (or a downstream proxy) disagrees about where
-/// the line breaks, an attacker slips a header past one of us. RFC 9112
-/// §2.2 forbids bare CR/LF in field lines; we enforce that here by
-/// splitting only on `\r\n` and rejecting any residual `\r` or `\n`.
+/// Split head lines on strict CRLF. Not `str::lines()`: accepting a bare LF is a smuggling vector.
 fn split_head_lines(text: &str) -> io::Result<Vec<&str>> {
     let mut out = Vec::new();
     for line in text.split("\r\n") {
@@ -108,19 +80,14 @@ fn split_head_lines(text: &str) -> io::Result<Vec<&str>> {
     Ok(out)
 }
 
-/// Parse `Name: value` pairs from already-validated header lines.
 fn parse_header_lines(lines: &[&str]) -> io::Result<Vec<(String, String)>> {
     let mut headers = Vec::with_capacity(lines.len());
     for &line in lines {
-        // Header field: name ":" OWS value OWS. A missing colon is a
-        // malformed message; forwarding it would make us complicit in
-        // whatever parser-confusion it is trying to cause.
         let (name, value) = line
             .split_once(':')
             .ok_or_else(|| invalid(format!("malformed header line: {line:?}")))?;
+        // "Host : x" is rejected because lenient parsers disagree about it.
         if name.is_empty() || name.contains(' ') {
-            // "Host : x" (space before colon) is rejected by RFC 9112 §5.1
-            // precisely because lenient parsers disagree about it.
             return Err(invalid(format!("malformed header name: {name:?}")));
         }
         headers.push((name.to_string(), value.trim().to_string()));
@@ -128,16 +95,16 @@ fn parse_header_lines(lines: &[&str]) -> io::Result<Vec<(String, String)>> {
     Ok(headers)
 }
 
-/// Parse a complete request head (everything up to and including the blank
-/// line). `raw` must be exactly the head as located by `find_head_end`.
-pub fn parse_request_head(raw: &[u8]) -> io::Result<RequestHead> {
-    // The head is required to be ASCII-compatible; reject anything that
-    // isn't valid UTF-8 rather than guessing.
+fn head_lines(raw: &[u8]) -> io::Result<Vec<&str>> {
     let text = std::str::from_utf8(raw).map_err(|_| invalid("head is not valid UTF-8"))?;
-    let lines = split_head_lines(text)?;
+    split_head_lines(text)
+}
+
+/// Parse a request head exactly as located by `find_head_end`.
+pub fn parse_request_head(raw: &[u8]) -> io::Result<RequestHead> {
+    let lines = head_lines(raw)?;
     let request_line = *lines.first().ok_or_else(|| invalid("empty request head"))?;
 
-    // Request line: METHOD SP request-target SP HTTP-version
     let mut parts = request_line.split(' ');
     let (method, target, version) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(m), Some(t), Some(v), None) if !m.is_empty() && !t.is_empty() => (m, t, v),
@@ -152,13 +119,12 @@ pub fn parse_request_head(raw: &[u8]) -> io::Result<RequestHead> {
     })
 }
 
-/// Parse a complete response head.
 pub fn parse_response_head(raw: &[u8]) -> io::Result<ResponseHead> {
-    let text = std::str::from_utf8(raw).map_err(|_| invalid("head is not valid UTF-8"))?;
-    let lines = split_head_lines(text)?;
-    let status_line = *lines.first().ok_or_else(|| invalid("empty response head"))?;
+    let lines = head_lines(raw)?;
+    let status_line = *lines
+        .first()
+        .ok_or_else(|| invalid("empty response head"))?;
 
-    // Status line: HTTP-version SP status-code SP [reason-phrase]
     let mut parts = status_line.splitn(3, ' ');
     let version = parse_version(parts.next().unwrap_or(""))?;
     let status: u16 = parts
@@ -176,8 +142,7 @@ pub fn parse_response_head(raw: &[u8]) -> io::Result<ResponseHead> {
     })
 }
 
-/// Case-insensitive header lookup (header names are case-insensitive per
-/// RFC 9110; clients genuinely send `host`, `Host`, and `HOST`).
+/// Case-insensitive header lookup.
 pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers
         .iter()
@@ -185,69 +150,35 @@ pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str
         .map(|(_, v)| v.as_str())
 }
 
-/// The path portion of a request target, with any query string removed.
-/// Routing matches on the path only: `/api/users?page=2` -> `/api/users`.
+/// The target without its query string: `/api/users?page=2` -> `/api/users`.
 pub fn target_path(target: &str) -> &str {
-    match target.split_once('?') {
-        Some((path, _query)) => path,
-        None => target,
-    }
+    target.split_once('?').map_or(target, |(path, _)| path)
 }
 
-/// A Host header value with any `:port` suffix stripped, for host routing.
-/// `example.com:8080` -> `example.com`. IPv6 literals (`[::1]:8080`) keep
-/// their brackets and only shed the trailing port.
+/// Host without `:port`. IPv6 literals keep their brackets: `[::1]:8080` -> `[::1]`.
 pub fn host_without_port(host: &str) -> &str {
-    if let Some(rest) = host.strip_prefix('[') {
-        // IPv6 literal: everything up to and including the closing ']'.
-        if let Some(end) = rest.find(']') {
-            return &host[..end + 2];
-        }
+    if let Some(rest) = host.strip_prefix('[')
+        && let Some(end) = rest.find(']')
+    {
+        return &host[..end + 2];
     }
-    match host.rsplit_once(':') {
-        Some((h, _port)) => h,
-        None => host,
-    }
+    host.rsplit_once(':').map_or(host, |(h, _port)| h)
 }
 
-/// Count how many times a header appears, case-insensitively. Framing
-/// headers (Content-Length, Transfer-Encoding) appearing more than once is
-/// a smuggling signal, so we count rather than take-first.
 pub fn count_header(headers: &[(String, String)], name: &str) -> usize {
-    headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).count()
+    headers
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+        .count()
 }
 
-/// Remove every occurrence of a header, case-insensitively. Used to take
-/// exclusive control of framing headers before we re-declare them.
 pub fn remove_header(headers: &mut Vec<(String, String)>, name: &str) {
     headers.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
 }
 
-/// Set a header, replacing any existing value(s) for that name. Overwrite
-/// rather than append, so applying a rule twice (e.g. across a retry) can
-/// never accumulate duplicates — and a duplicated header is exactly the
-/// ambiguity the Level 1 parser works to reject.
-///
-/// Defense-in-depth against CRLF injection: a `\r`/`\n` in `value` would, once
-/// serialized by `write_request_head`, split into an extra header line on the
-/// wire — the smuggling vector. The authoritative guard is at PARSE time
-/// (`rewrite::check_header_value`): rejecting bad config before it is ever
-/// stored is sound because every value that reaches this function originates
-/// either from validated config or from proxy-controlled data (IP strings, the
-/// scheme literal, a captured Host).
-///
-/// The `debug_assert` below is a DEVELOPMENT-ONLY tripwire: it is compiled out
-/// in `--release`, so it provides NO protection in the shipped binary and must
-/// not be read as one. The actual defence is parse-time validation in
-/// `rewrite.rs` (`check_header_value` for `set-header`/`set-resp-header`,
-/// `check_host` for `host=`, `check_prefix` for `prefix=`), which rejects
-/// CR/LF before any value is ever stored. The assert exists only so that if a
-/// FUTURE code path routes unvalidated input through `set_header`, it fails
-/// loudly in debug tests and points the author back to the parse gate. It is a
-/// debug assert (not a release check) because the value type here is `&str`,
-/// not `io::Result`, and this hot path must not grow error handling for an
-/// invariant the parse gate already enforces.
+/// Replace every value for `name`, so applying a rule twice never creates a duplicate header.
 pub fn set_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) {
+    // Debug-only tripwire. The real CR/LF guard is parse-time validation in rewrite.rs.
     debug_assert!(
         !value.bytes().any(|b| b == b'\r' || b == b'\n'),
         "set_header value for {name:?} contains CR/LF ({value:?}): a CRLF-injection \
@@ -257,10 +188,7 @@ pub fn set_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) 
     headers.push((name.to_string(), value.to_string()));
 }
 
-/// Parse a Content-Length value strictly: ASCII digits only. This rejects
-/// the sneaky forms `parse::<u64>` might tolerate loosely or that confuse
-/// other parsers — a leading `+`, embedded commas (`5, 5`), whitespace, or
-/// hex — any of which is a framing-desync attempt.
+/// ASCII digits only: `+5`, `5, 5` and hex are framing-desync attempts.
 fn parse_content_length(s: &str) -> io::Result<u64> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(invalid(format!("invalid Content-Length: {s:?}")));
@@ -269,86 +197,55 @@ fn parse_content_length(s: &str) -> io::Result<u64> {
         .map_err(|_| invalid(format!("Content-Length out of range: {s:?}")))
 }
 
-/// Reject the header-multiplicity smuggling vectors shared by requests and
-/// responses: more than one Content-Length or Transfer-Encoding, or both
-/// present at once. Each of these lets a proxy and a backend disagree about
-/// where the body ends.
-fn check_framing_headers(headers: &[(String, String)]) -> io::Result<()> {
-    let cl = count_header(headers, "content-length");
-    let te = count_header(headers, "transfer-encoding");
-    if cl > 1 {
+/// Framing from Content-Length / Transfer-Encoding, or `None` when neither is present.
+fn declared_framing(headers: &[(String, String)]) -> io::Result<Option<BodyFraming>> {
+    let cl_count = count_header(headers, "content-length");
+    let te_count = count_header(headers, "transfer-encoding");
+    if cl_count > 1 {
         return Err(invalid("multiple Content-Length headers"));
     }
-    if te > 1 {
+    if te_count > 1 {
         return Err(invalid("multiple Transfer-Encoding headers"));
     }
-    if cl > 0 && te > 0 {
-        // The canonical smuggling combo (proxy honors one, backend the
-        // other). RFC 9112 §6.1 says treat as an error at the edge.
+    if cl_count > 0 && te_count > 0 {
         return Err(invalid("both Transfer-Encoding and Content-Length present"));
     }
-    Ok(())
-}
 
-/// Decide how a *request* body is framed, per RFC 9112 §6.
-pub fn request_body_framing(head: &RequestHead) -> io::Result<BodyFraming> {
-    check_framing_headers(&head.headers)?;
-    let te = header(&head.headers, "transfer-encoding");
-    let cl = header(&head.headers, "content-length");
-
-    if let Some(te) = te {
-        // "chunked" must be the final (and for us, only) coding.
+    if let Some(te) = header(headers, "transfer-encoding") {
         if te.eq_ignore_ascii_case("chunked") {
-            return Ok(BodyFraming::Chunked);
+            return Ok(Some(BodyFraming::Chunked));
         }
         return Err(invalid(format!("unsupported Transfer-Encoding: {te:?}")));
     }
-
-    if let Some(cl) = cl {
+    if let Some(cl) = header(headers, "content-length") {
         let n = parse_content_length(cl)?;
-        return Ok(if n == 0 { BodyFraming::None } else { BodyFraming::Length(n) });
+        return Ok(Some(if n == 0 {
+            BodyFraming::None
+        } else {
+            BodyFraming::Length(n)
+        }));
     }
-
-    // No length information in a request means no body. (Requests cannot
-    // use until-close framing.)
-    Ok(BodyFraming::None)
+    Ok(None)
 }
 
-/// Decide how a *response* body is framed. Needs the request method and the
-/// status code because some responses are bodiless by definition.
+/// A request without length information has no body.
+pub fn request_body_framing(head: &RequestHead) -> io::Result<BodyFraming> {
+    Ok(declared_framing(&head.headers)?.unwrap_or(BodyFraming::None))
+}
+
+/// A response without length information runs until close (HTTP/1.0 style).
 pub fn response_body_framing(req_method: &str, head: &ResponseHead) -> io::Result<BodyFraming> {
-    // HEAD responses and 1xx/204/304 carry no body regardless of headers.
-    if req_method.eq_ignore_ascii_case("HEAD")
+    let is_bodiless = req_method.eq_ignore_ascii_case("HEAD")
         || head.status / 100 == 1
         || head.status == 204
-        || head.status == 304
-    {
+        || head.status == 304;
+    if is_bodiless {
         return Ok(BodyFraming::None);
     }
-
-    check_framing_headers(&head.headers)?;
-    let te = header(&head.headers, "transfer-encoding");
-    let cl = header(&head.headers, "content-length");
-
-    if let Some(te) = te {
-        if te.eq_ignore_ascii_case("chunked") {
-            return Ok(BodyFraming::Chunked);
-        }
-        return Err(invalid(format!("unsupported Transfer-Encoding: {te:?}")));
-    }
-
-    if let Some(cl) = cl {
-        let n = parse_content_length(cl)?;
-        return Ok(if n == 0 { BodyFraming::None } else { BodyFraming::Length(n) });
-    }
-
-    // A response with no framing info is legal HTTP/1.0 style: the body is
-    // "everything until the server closes the connection".
-    Ok(BodyFraming::UntilClose)
+    Ok(declared_framing(&head.headers)?.unwrap_or(BodyFraming::UntilClose))
 }
 
-/// Does the client want the connection kept open after this exchange?
-/// HTTP/1.1 defaults to persistent; HTTP/1.0 defaults to close.
+/// HTTP/1.1 defaults to keep-alive, HTTP/1.0 to close.
 pub fn wants_keep_alive(version: Version, headers: &[(String, String)]) -> bool {
     match header(headers, "connection") {
         Some(v) if v.eq_ignore_ascii_case("close") => false,
@@ -357,16 +254,11 @@ pub fn wants_keep_alive(version: Version, headers: &[(String, String)]) -> bool 
     }
 }
 
-/// Serialize a request head for the backend leg.
-pub fn write_request_head(head: &RequestHead) -> Vec<u8> {
+fn write_head(start_line: &str, headers: &[(String, String)]) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
-    out.extend_from_slice(head.method.as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(head.target.as_bytes());
-    out.push(b' ');
-    out.extend_from_slice(head.version.as_str().as_bytes());
+    out.extend_from_slice(start_line.as_bytes());
     out.extend_from_slice(b"\r\n");
-    for (name, value) in &head.headers {
+    for (name, value) in headers {
         out.extend_from_slice(name.as_bytes());
         out.extend_from_slice(b": ");
         out.extend_from_slice(value.as_bytes());
@@ -376,19 +268,14 @@ pub fn write_request_head(head: &RequestHead) -> Vec<u8> {
     out
 }
 
-/// Serialize a response head for the client leg.
+pub fn write_request_head(head: &RequestHead) -> Vec<u8> {
+    let start = format!("{} {} {}", head.method, head.target, head.version.as_str());
+    write_head(&start, &head.headers)
+}
+
 pub fn write_response_head(head: &ResponseHead) -> Vec<u8> {
-    let mut out = Vec::with_capacity(256);
-    out.extend_from_slice(head.version.as_str().as_bytes());
-    out.extend_from_slice(format!(" {} {}\r\n", head.status, head.reason).as_bytes());
-    for (name, value) in &head.headers {
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(b": ");
-        out.extend_from_slice(value.as_bytes());
-        out.extend_from_slice(b"\r\n");
-    }
-    out.extend_from_slice(b"\r\n");
-    out
+    let start = format!("{} {} {}", head.version.as_str(), head.status, head.reason);
+    write_head(&start, &head.headers)
 }
 
 #[cfg(test)]
@@ -427,8 +314,6 @@ mod tests {
 
     #[test]
     fn rejects_bare_lf_between_headers() {
-        // "Host: x\nSmuggled: y" — a bare LF splitting headers that
-        // str::lines() would have accepted as two fields.
         let raw = b"GET / HTTP/1.1\r\nHost: x\nSmuggled: y\r\n\r\n";
         assert!(parse_request_head(raw).is_err());
     }
@@ -448,15 +333,15 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_transfer_encoding() {
-        let raw = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let raw =
+            b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n";
         let head = parse_request_head(raw).unwrap();
         assert!(request_body_framing(&head).is_err());
     }
 
     #[test]
     fn rejects_non_numeric_content_length() {
-        // Note: leading/trailing OWS is legitimately trimmed by the header
-        // parser, so "5 " is valid. These have internal or non-digit chars.
+        // Surrounding whitespace is trimmed by the header parser, so "5 " is valid.
         for bad in ["5, 5", "+5", "0x5", "5 5", "five", ""] {
             let raw = format!("POST / HTTP/1.1\r\nContent-Length: {bad}\r\n\r\n");
             let head = parse_request_head(raw.as_bytes()).unwrap();
@@ -469,8 +354,7 @@ mod tests {
 
     #[test]
     fn rejects_cl_plus_te() {
-        let raw =
-            b"POST / HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let raw = b"POST / HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n";
         let head = parse_request_head(raw).unwrap();
         assert!(request_body_framing(&head).is_err());
     }
@@ -498,11 +382,17 @@ mod tests {
     fn head_and_204_have_no_body() {
         let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n";
         let head = parse_response_head(raw).unwrap();
-        assert_eq!(response_body_framing("HEAD", &head).unwrap(), BodyFraming::None);
+        assert_eq!(
+            response_body_framing("HEAD", &head).unwrap(),
+            BodyFraming::None
+        );
 
         let raw = b"HTTP/1.1 204 No Content\r\n\r\n";
         let head = parse_response_head(raw).unwrap();
-        assert_eq!(response_body_framing("GET", &head).unwrap(), BodyFraming::None);
+        assert_eq!(
+            response_body_framing("GET", &head).unwrap(),
+            BodyFraming::None
+        );
     }
 
     #[test]

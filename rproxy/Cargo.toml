@@ -7,10 +7,7 @@ edition = "2024"
 regex = "1.13.1"
 tokio = { version = "1.53.1", features = ["full"] }
 
-# Level 8 (Security & TLS). The one place this course stops writing from
-# scratch: hand-rolling crypto or certificate parsing is the level's named
-# mistake #1. `ring` is pinned as the crypto provider instead of the
-# `aws-lc-rs` default — it builds far lighter and needs no cmake/NASM.
+# TLS is the one part not written from scratch. `ring` instead of `aws-lc-rs`: no cmake/NASM needed.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls-pemfile = "2"
