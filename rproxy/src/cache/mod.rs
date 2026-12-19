@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::http::{self, RequestHead};
+use crate::router::RouteId;
 
 const SHARDS: usize = 16;
 
@@ -30,7 +31,7 @@ pub const DEFAULT_MAX_BODY: u64 = 1024 * 1024;
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Key {
     /// Two routes can rewrite one client target differently; their entries must not mix.
-    pub route: usize,
+    pub route: RouteId,
     pub method: String,
     /// What the client asked for (before rewriting), host lowercased without port.
     pub host: String,
@@ -42,7 +43,7 @@ pub struct Key {
 
 /// Key ingredients copied from the request before it is rewritten in place.
 pub struct KeyInput {
-    pub route: usize,
+    pub route: RouteId,
     pub method: String,
     pub host: String,
     pub target: String,
@@ -50,7 +51,7 @@ pub struct KeyInput {
 }
 
 impl KeyInput {
-    pub fn from_request(route: usize, req: &RequestHead, host: &str) -> KeyInput {
+    pub fn from_request(route: RouteId, req: &RequestHead, host: &str) -> KeyInput {
         KeyInput {
             route,
             method: req.method.clone(),
@@ -354,7 +355,7 @@ impl Cache {
     }
 
     /// Remove every GET entry (all variants and the index) for this route, host and target.
-    pub fn invalidate(&self, route: usize, host: &str, target: &str) {
+    pub fn invalidate(&self, route: RouteId, host: &str, target: &str) {
         let mut removed = 0u64;
         for shard in &self.shards {
             let Ok(mut shard) = shard.lock() else {
@@ -441,8 +442,12 @@ mod tests {
         Cache::new(DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_BODY)
     }
 
-    fn ki(route: usize, req: &RequestHead, host: &str) -> KeyInput {
-        KeyInput::from_request(route, req, host)
+    fn route(index: usize) -> RouteId {
+        RouteId { table: 0, index }
+    }
+
+    fn ki(index: usize, req: &RequestHead, host: &str) -> KeyInput {
+        KeyInput::from_request(route(index), req, host)
     }
 
     #[test]
@@ -584,7 +589,7 @@ mod tests {
         e2.vary_names = names.clone();
         c.store(Key::build(&ki(0, &req_gzip, "h"), &names), e1);
         c.store(Key::build(&ki(0, &req_plain, "h"), &names), e2);
-        c.invalidate(0, "h", "/a");
+        c.invalidate(route(0), "h", "/a");
         assert!(matches!(c.lookup(&ki(0, &req_gzip, "h")), Lookup::Miss));
         assert!(matches!(c.lookup(&ki(0, &req_plain, "h")), Lookup::Miss));
         assert!(c.stats.invalidated.load(Ordering::Relaxed) >= 2);

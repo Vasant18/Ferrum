@@ -19,7 +19,7 @@ use crate::conn::{BodyCopy, Conn};
 use crate::http::{self, BodyFraming, RequestHead, ResponseHead, Version};
 use crate::metrics::{Metrics, UpstreamId};
 use crate::middleware::{Rejection, ReqCtx};
-use crate::router::{Route, RouteTable};
+use crate::router::{Route, RouteId, RouteTable};
 use crate::security::Limits;
 
 /// Slowloris defense: a client trickling header bytes is cut off.
@@ -238,7 +238,7 @@ async fn serve_one<S: AsyncRead + AsyncWrite + Unpin>(
     };
 
     let host = creq.host.as_deref().map(http::host_without_port);
-    let Some((route_idx, route)) =
+    let Some((route_id, route)) =
         table.find_route(&creq.method, host, http::target_path(&creq.target))
     else {
         crate::debug!(
@@ -260,7 +260,7 @@ async fn serve_one<S: AsyncRead + AsyncWrite + Unpin>(
     }
 
     // After the middleware, so a cached answer never bypasses auth or rate limits.
-    let plan = match consult_cache(client, &x, route, route_idx, &mut req, &mut ctx, &creq).await? {
+    let plan = match consult_cache(client, &x, route, route_id, &mut req, &mut ctx, &creq).await? {
         ControlFlow::Continue(plan) => plan,
         ControlFlow::Break(keep_alive) => return Ok(keep_alive),
     };
@@ -374,7 +374,7 @@ async fn serve_one<S: AsyncRead + AsyncWrite + Unpin>(
     .await?;
     client.flush().await?;
 
-    invalidate_after_write(&shared.cache, route, route_idx, &creq, resp.status);
+    invalidate_after_write(&shared.cache, route, route_id, &creq, resp.status);
 
     // Counted only once the client has the whole body.
     x.record(resp.status);
@@ -526,7 +526,7 @@ async fn consult_cache<S>(
     client: &mut Conn<S>,
     x: &Exchange<'_>,
     route: &Route,
-    route_idx: usize,
+    route_id: RouteId,
     req: &mut RequestHead,
     ctx: &mut ReqCtx,
     creq: &ClientRequest,
@@ -543,7 +543,7 @@ where
         return Ok(ControlFlow::Continue(plan));
     }
     let client_if_none_match = http::header(&req.headers, "if-none-match").map(str::to_string);
-    let key_input = KeyInput::from_request(route_idx, req, creq.host_without_port());
+    let key_input = KeyInput::from_request(route_id, req, creq.host_without_port());
 
     ctx.cache = Some("miss");
     // Client `no-cache` skips the lookup, but the response may still be stored.
@@ -873,14 +873,14 @@ where
 fn invalidate_after_write(
     cache: &Cache,
     route: &Route,
-    route_idx: usize,
+    route_id: RouteId,
     creq: &ClientRequest,
     status: u16,
 ) {
     let is_unsafe = !matches!(creq.method.as_str(), "GET" | "HEAD");
     if route.cache_ttl.is_some() && is_unsafe && matches!(status, 200..=399) {
         let host = creq.host_without_port().to_ascii_lowercase();
-        cache.invalidate(route_idx, &host, &creq.target);
+        cache.invalidate(route_id, &host, &creq.target);
     }
 }
 

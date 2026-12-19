@@ -285,16 +285,13 @@ impl RewriteRules {
         // Overwrite: not a chain, so a client-sent value can only be a forgery.
         http::set_header(&mut req.headers, "X-Real-IP", &ip);
 
-        // Only if absent: an upstream proxy that saw the real client knows better.
+        // Overwrite: a client-sent value is unkeyed by the cache, so trusting it allows poisoning.
         // From the original Host, never the rewritten one.
-        if http::header(&req.headers, "x-forwarded-host").is_none()
-            && let Some(h) = ctx.original_host
-        {
-            http::set_header(&mut req.headers, "X-Forwarded-Host", h);
+        match ctx.original_host {
+            Some(h) => http::set_header(&mut req.headers, "X-Forwarded-Host", h),
+            None => http::remove_header(&mut req.headers, "x-forwarded-host"),
         }
-        if http::header(&req.headers, "x-forwarded-proto").is_none() {
-            http::set_header(&mut req.headers, "X-Forwarded-Proto", ctx.scheme);
-        }
+        http::set_header(&mut req.headers, "X-Forwarded-Proto", ctx.scheme);
     }
 
     /// Apply the explicit response rules, removals first.
@@ -370,19 +367,23 @@ mod tests {
     }
 
     #[test]
-    fn xfh_xfp_set_when_absent_preserved_when_present() {
+    fn xfh_xfp_overwrite_client_values() {
         let mut r = req(&[]);
         RewriteRules::default().apply_request(&mut r, &ctx(Some("example.com")));
         assert_eq!(get(&r, "x-forwarded-host"), Some("example.com"));
         assert_eq!(get(&r, "x-forwarded-proto"), Some("http"));
 
         let mut r2 = req(&[
-            ("X-Forwarded-Host", "orig.example.com"),
+            ("X-Forwarded-Host", "evil.example"),
             ("X-Forwarded-Proto", "https"),
         ]);
         RewriteRules::default().apply_request(&mut r2, &ctx(Some("example.com")));
-        assert_eq!(get(&r2, "x-forwarded-host"), Some("orig.example.com"));
-        assert_eq!(get(&r2, "x-forwarded-proto"), Some("https"));
+        assert_eq!(get(&r2, "x-forwarded-host"), Some("example.com"));
+        assert_eq!(get(&r2, "x-forwarded-proto"), Some("http"));
+
+        let mut r3 = req(&[("X-Forwarded-Host", "evil.example")]);
+        RewriteRules::default().apply_request(&mut r3, &ctx(None));
+        assert_eq!(get(&r3, "x-forwarded-host"), None);
     }
 
     #[test]

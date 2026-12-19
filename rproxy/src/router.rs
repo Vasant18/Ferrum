@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use regex::Regex;
@@ -133,13 +134,25 @@ impl Route {
     }
 }
 
+/// A route's identity for the cache key: its position, in one particular table.
+/// A reload builds a new table, so old entries can never match a reordered route.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct RouteId {
+    pub table: u64,
+    pub index: usize,
+}
+
+static NEXT_TABLE: AtomicU64 = AtomicU64::new(0);
+
 pub struct RouteTable {
     routes: Vec<Route>,
+    generation: u64,
 }
 
 impl RouteTable {
     pub fn new(routes: Vec<Route>) -> Self {
-        RouteTable { routes }
+        let generation = NEXT_TABLE.fetch_add(1, Ordering::Relaxed);
+        RouteTable { routes, generation }
     }
 
     #[cfg(test)]
@@ -148,19 +161,27 @@ impl RouteTable {
             .map(|(_, r)| &r.upstream)
     }
 
-    /// The most specific matching route and its index (part of the cache key).
-    /// On equal specificity the later-declared route wins.
+    /// The most specific matching route. On equal specificity the later-declared route wins.
     pub fn find_route(
         &self,
         method: &str,
         host: Option<&str>,
         path: &str,
-    ) -> Option<(usize, &Route)> {
+    ) -> Option<(RouteId, &Route)> {
         self.routes
             .iter()
             .enumerate()
             .filter(|(_, r)| r.matches(method, host, path))
             .max_by_key(|(_, r)| r.specificity())
+            .map(|(index, r)| {
+                (
+                    RouteId {
+                        table: self.generation,
+                        index,
+                    },
+                    r,
+                )
+            })
     }
 
     /// Every distinct pool in the table (by `Arc` identity), for the health probers.
@@ -409,6 +430,19 @@ mod tests {
         path: &str,
     ) -> Option<&'a str> {
         t.find(method, host, path).map(|u| u.name())
+    }
+
+    #[test]
+    fn a_rebuilt_table_gives_new_route_ids() {
+        let before = table(&["/a=B_A"]);
+        let after = table(&["/a=B_A"]);
+        let (id_before, _) = before.find_route("GET", None, "/a").unwrap();
+        let (id_after, _) = after.find_route("GET", None, "/a").unwrap();
+        assert_eq!(id_before.index, id_after.index);
+        assert_ne!(
+            id_before, id_after,
+            "cache entries must not survive a reload"
+        );
     }
 
     #[test]
