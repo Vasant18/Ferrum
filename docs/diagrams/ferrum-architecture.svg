@@ -1,95 +1,113 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1140" viewBox="0 0 1800 1140">
-<rect width="1800" height="1140" fill="#1e1e1e"/>
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>
-<rect x="40" y="130" width="320" height="400" rx="14" fill="#e8a23d" fill-opacity="0.08" stroke="#e8a23d" stroke-width="1"/>
-<rect x="400" y="130" width="950" height="960" rx="14" fill="#4aa3df" fill-opacity="0.08" stroke="#4aa3df" stroke-width="1"/>
-<rect x="1420" y="130" width="340" height="400" rx="14" fill="#5fbf8f" fill-opacity="0.08" stroke="#5fbf8f" stroke-width="1"/>
-<rect x="60" y="190" width="280" height="100" rx="14" fill="#262626" stroke="#e8a23d" stroke-width="2"/>
-<rect x="430" y="190" width="400" height="121" rx="14" fill="#262626" stroke="#4aa3df" stroke-width="2"/>
-<rect x="430" y="340" width="400" height="121" rx="14" fill="#262626" stroke="#4aa3df" stroke-width="2"/>
-<rect x="430" y="490" width="400" height="121" rx="14" fill="#262626" stroke="#4aa3df" stroke-width="2"/>
-<rect x="430" y="640" width="400" height="121" rx="14" fill="#262626" stroke="#4aa3df" stroke-width="2"/>
-<rect x="430" y="790" width="400" height="121" rx="14" fill="#262626" stroke="#e06c6c" stroke-width="2"/>
-<rect x="430" y="940" width="400" height="100" rx="14" fill="#262626" stroke="#b48ad8" stroke-width="2"/>
-<rect x="910" y="190" width="410" height="100" rx="14" fill="#262626" stroke="#b48ad8" stroke-width="2"/>
-<rect x="910" y="340" width="410" height="121" rx="14" fill="#262626" stroke="#5fbf8f" stroke-width="2"/>
-<rect x="910" y="490" width="410" height="121" rx="14" fill="#262626" stroke="#5fbf8f" stroke-width="2"/>
-<rect x="910" y="640" width="410" height="121" rx="14" fill="#262626" stroke="#5fbf8f" stroke-width="2"/>
-<rect x="910" y="790" width="410" height="121" rx="14" fill="#262626" stroke="#e06c6c" stroke-width="2"/>
-<rect x="910" y="940" width="410" height="100" rx="14" fill="#262626" stroke="#b48ad8" stroke-width="2"/>
-<rect x="1450" y="190" width="280" height="100" rx="14" fill="#262626" stroke="#e8a23d" stroke-width="2"/>
-<rect x="1450" y="340" width="280" height="121" rx="14" fill="#262626" stroke="#5fbf8f" stroke-width="2"/>
-<text x="40" y="62.0" font-family="Helvetica, Arial, sans-serif" font-size="28" fill="#f2f2f2">Ferrum</text>
-<text x="40" y="93.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#9aa0a6">A reverse proxy in Rust, from raw TCP up: every request through one pipeline, then back</text>
-<text x="56" y="154.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#e8a23d">CLIENTS</text>
-<text x="416" y="154.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4aa3df">FERRUM</text>
-<text x="1436" y="154.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#5fbf8f">AROUND IT</text>
-<text x="76" y="222.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Client</text>
-<text x="76" y="250.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">HTTP/1.1, or HTTPS</text>
-<text x="76" y="271.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">with mTLS if asked</text>
-<text x="446" y="222.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Accept loop</text>
-<text x="446" y="250.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">Allow and deny lists, connection</text>
-<text x="446" y="271.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">limits per IP and in all, before</text>
-<text x="446" y="292.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">any task or handshake</text>
-<text x="446" y="372.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">TLS termination (rustls)</text>
-<text x="446" y="400.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">In the connection's own task,</text>
-<text x="446" y="421.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">under a deadline; TLS 1.3 and</text>
-<text x="446" y="442.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">1.2 only, ALPN http/1.1</text>
-<text x="446" y="522.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Parse the head</text>
-<text x="446" y="550.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">HTTP/1.1 written by hand: header</text>
-<text x="446" y="571.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">and size limits, smuggling checks,</text>
-<text x="446" y="592.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">a deadline on every read</text>
-<text x="446" y="672.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Router</text>
-<text x="446" y="700.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">Host, path and method; exact,</text>
-<text x="446" y="721.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">prefix, wildcard and regex, by</text>
-<text x="446" y="742.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">specificity; swapped whole on reload</text>
-<text x="446" y="822.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Middleware chain, per route</text>
-<text x="446" y="850.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">log, request-id, WAF, rate limit,</text>
-<text x="446" y="871.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">auth, authz; the response comes</text>
-<text x="446" y="892.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">back through it in reverse</text>
-<text x="446" y="972.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Reload and drain</text>
-<text x="446" y="1000.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">SIGHUP rebuilds from the config</text>
-<text x="446" y="1021.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">file; SIGTERM drains in flight</text>
-<text x="926" y="222.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Admin listener</text>
-<text x="926" y="250.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">/metrics in Prometheus text,</text>
-<text x="926" y="271.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">/health; on its own port</text>
-<text x="926" y="372.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Pool and forward</text>
-<text x="926" y="400.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">A bounded LIFO pool of backend</text>
-<text x="926" y="421.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">connections; retries only where</text>
-<text x="926" y="442.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">the request is idempotent</text>
-<text x="926" y="522.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Balancer and breaker</text>
-<text x="926" y="550.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">Seven algorithms, round robin to</text>
-<text x="926" y="571.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">a consistent-hash ring; a breaker</text>
-<text x="926" y="592.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">per server takes it out of turn</text>
-<text x="926" y="672.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Rewrite the head</text>
-<text x="926" y="700.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">X-Forwarded-*, X-Real-IP, Host</text>
-<text x="926" y="721.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">and path rewrites; hop-by-hop</text>
-<text x="926" y="742.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">headers removed</text>
-<text x="926" y="822.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Cache</text>
-<text x="926" y="850.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">Sharded LRU under RFC 9111 rules,</text>
-<text x="926" y="871.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">ETag revalidation; a fresh hit is</text>
-<text x="926" y="892.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">answered here, a miss goes on</text>
-<text x="926" y="972.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Health probers</text>
-<text x="926" y="1000.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">GET /health on a timer, one per</text>
-<text x="926" y="1021.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">upstream; feeds the breakers</text>
-<text x="1466" y="222.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Operator</text>
-<text x="1466" y="250.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">Prometheus, curl,</text>
-<text x="1466" y="271.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">a config file</text>
-<text x="1466" y="372.0" font-family="Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f2">Backends</text>
-<text x="1466" y="400.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">Pools of servers,</text>
-<text x="1466" y="421.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">one pool for each</text>
-<text x="1466" y="442.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#9aa0a6">upstream</text>
-<path d="M340.0,250.0 L430.0,250.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M630.0,311.0 L630.0,340.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M630.0,461.0 L630.0,490.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M630.0,611.0 L630.0,640.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M630.0,761.0 L630.0,790.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M830.0,850.0 L910.0,850.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M1115.0,790.0 L1115.0,761.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M1115.0,640.0 L1115.0,611.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M1115.0,490.0 L1115.0,461.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M1320.0,400.0 L1450.0,400.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M1450.0,240.0 L1320.0,240.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<path d="M1320.0,990.0 L1564.0,990.0 L1571.9,989.3 L1578.4,987.1 L1583.5,983.5 L1587.1,978.4 L1589.3,971.9 L1590.0,964.0 L1590.0,461.0" fill="none" stroke="#c9ccd1" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
-<text x="1602" y="713.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#9aa0a6">probes</text>
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>
+<rect width="1800" height="1140" fill="#17110d"/>
+<rect x="40" y="130" width="320" height="400" rx="4" fill="#ffffff" fill-opacity="0.02" stroke="#f2a541" stroke-width="1"/>
+<rect x="40" y="130" width="320" height="4" rx="0" fill="#f2a541" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="400" y="130" width="950" height="960" rx="4" fill="#ffffff" fill-opacity="0.02" stroke="#e57c3a" stroke-width="1"/>
+<rect x="400" y="130" width="950" height="4" rx="0" fill="#e57c3a" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="1420" y="130" width="340" height="400" rx="4" fill="#ffffff" fill-opacity="0.02" stroke="#c9a227" stroke-width="1"/>
+<rect x="1420" y="130" width="340" height="4" rx="0" fill="#c9a227" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="60" y="190" width="280" height="100" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="60" y="190" width="6" height="100" rx="0" fill="#f2a541" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="430" y="190" width="400" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="430" y="190" width="6" height="121" rx="0" fill="#e57c3a" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="430" y="340" width="400" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="430" y="340" width="6" height="121" rx="0" fill="#e57c3a" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="430" y="490" width="400" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="430" y="490" width="6" height="121" rx="0" fill="#e57c3a" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="430" y="640" width="400" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="430" y="640" width="6" height="121" rx="0" fill="#e57c3a" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="430" y="790" width="400" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="430" y="790" width="6" height="121" rx="0" fill="#d1495b" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="430" y="940" width="400" height="100" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="430" y="940" width="6" height="100" rx="0" fill="#b56576" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="910" y="190" width="410" height="100" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="910" y="190" width="6" height="100" rx="0" fill="#b56576" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="910" y="340" width="410" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="910" y="340" width="6" height="121" rx="0" fill="#c9a227" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="910" y="490" width="410" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="910" y="490" width="6" height="121" rx="0" fill="#c9a227" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="910" y="640" width="410" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="910" y="640" width="6" height="121" rx="0" fill="#c9a227" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="910" y="790" width="410" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="910" y="790" width="6" height="121" rx="0" fill="#d1495b" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="910" y="940" width="410" height="100" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="910" y="940" width="6" height="100" rx="0" fill="#b56576" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="1450" y="190" width="280" height="100" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="1450" y="190" width="6" height="100" rx="0" fill="#f2a541" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<rect x="1450" y="340" width="280" height="121" rx="4" fill="#221811" fill-opacity="1.00" stroke="#3a2a1f" stroke-width="1"/>
+<rect x="1450" y="340" width="6" height="121" rx="0" fill="#c9a227" fill-opacity="1.00" stroke="none" stroke-width="0"/>
+<text x="40" y="62.0" font-family="Menlo, Consolas, monospace" font-size="28" fill="#f7e6d8" font-weight="bold">Ferrum</text>
+<text x="40" y="93.0" font-family="Menlo, Consolas, monospace" font-size="15" fill="#c9a993">A reverse proxy in Rust, from raw TCP up: every request through one pipeline, then back</text>
+<text x="56" y="154.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#f2a541" font-weight="bold">CLIENTS</text>
+<text x="416" y="154.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#e57c3a" font-weight="bold">FERRUM</text>
+<text x="1436" y="154.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a227" font-weight="bold">AROUND IT</text>
+<text x="76" y="222.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Client</text>
+<text x="76" y="250.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">HTTP/1.1, or HTTPS</text>
+<text x="76" y="271.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">with mTLS if asked</text>
+<text x="446" y="222.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Accept loop</text>
+<text x="446" y="250.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">Allow and deny lists, connection</text>
+<text x="446" y="271.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">limits per IP and in all, before</text>
+<text x="446" y="292.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">any task or handshake</text>
+<text x="446" y="372.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">TLS termination (rustls)</text>
+<text x="446" y="400.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">In the connection's own task,</text>
+<text x="446" y="421.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">under a deadline; TLS 1.3 and</text>
+<text x="446" y="442.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">1.2 only, ALPN http/1.1</text>
+<text x="446" y="522.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Parse the head</text>
+<text x="446" y="550.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">HTTP/1.1 written by hand: header</text>
+<text x="446" y="571.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">and size limits, smuggling checks,</text>
+<text x="446" y="592.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">a deadline on every read</text>
+<text x="446" y="672.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Router</text>
+<text x="446" y="700.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">Host, path and method; exact,</text>
+<text x="446" y="721.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">prefix, wildcard and regex, by</text>
+<text x="446" y="742.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">specificity; swapped whole on reload</text>
+<text x="446" y="822.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Middleware chain, per route</text>
+<text x="446" y="850.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">log, request-id, WAF, rate limit,</text>
+<text x="446" y="871.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">auth, authz; the response comes</text>
+<text x="446" y="892.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">back through it in reverse</text>
+<text x="446" y="972.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Reload and drain</text>
+<text x="446" y="1000.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">SIGHUP rebuilds from the config</text>
+<text x="446" y="1021.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">file; SIGTERM drains in flight</text>
+<text x="926" y="222.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Admin listener</text>
+<text x="926" y="250.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">/metrics in Prometheus text,</text>
+<text x="926" y="271.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">/health; on its own port</text>
+<text x="926" y="372.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Pool and forward</text>
+<text x="926" y="400.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">A bounded LIFO pool of backend</text>
+<text x="926" y="421.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">connections; retries only where</text>
+<text x="926" y="442.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">the request is idempotent</text>
+<text x="926" y="522.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Balancer and breaker</text>
+<text x="926" y="550.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">Seven algorithms, round robin to</text>
+<text x="926" y="571.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">a consistent-hash ring; a breaker</text>
+<text x="926" y="592.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">per server takes it out of turn</text>
+<text x="926" y="672.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Rewrite the head</text>
+<text x="926" y="700.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">X-Forwarded-*, X-Real-IP, Host</text>
+<text x="926" y="721.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">and path rewrites; hop-by-hop</text>
+<text x="926" y="742.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">headers removed</text>
+<text x="926" y="822.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Cache</text>
+<text x="926" y="850.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">Sharded LRU under RFC 9111 rules,</text>
+<text x="926" y="871.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">ETag revalidation; a fresh hit is</text>
+<text x="926" y="892.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">answered here, a miss goes on</text>
+<text x="926" y="972.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Health probers</text>
+<text x="926" y="1000.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">GET /health on a timer, one per</text>
+<text x="926" y="1021.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">upstream; feeds the breakers</text>
+<text x="1466" y="222.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Operator</text>
+<text x="1466" y="250.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">Prometheus, curl,</text>
+<text x="1466" y="271.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">a config file</text>
+<text x="1466" y="372.0" font-family="Menlo, Consolas, monospace" font-size="20" fill="#f7e6d8" font-weight="600">Backends</text>
+<text x="1466" y="400.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">Pools of servers,</text>
+<text x="1466" y="421.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">one pool for each</text>
+<text x="1466" y="442.0" font-family="Menlo, Consolas, monospace" font-size="14" fill="#c9a993">upstream</text>
+<path d="M340.0,250.0 L430.0,250.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M630.0,311.0 L630.0,340.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M630.0,461.0 L630.0,490.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M630.0,611.0 L630.0,640.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M630.0,761.0 L630.0,790.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M830.0,850.0 L910.0,850.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M1115.0,790.0 L1115.0,761.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M1115.0,640.0 L1115.0,611.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M1115.0,490.0 L1115.0,461.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M1320.0,400.0 L1450.0,400.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M1450.0,240.0 L1320.0,240.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<path d="M1320.0,990.0 L1590.0,990.0 L1590.0,461.0" fill="none" stroke="#e57c3a" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#h)"/>
+<text x="1602" y="713.0" font-family="Menlo, Consolas, monospace" font-size="13" fill="#c9a993">probes</text>
 </svg>
