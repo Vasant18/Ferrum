@@ -1,8 +1,5 @@
-# Level 12 — Production Features: Design
+# Production Features: Design
 
-**Date:** 2026-09-02
-**Course level:** 12 of 14 (`Build.md` LEVEL 12 — Production Features; KB § "Level 12 · Production Features")
-**Follows:** Level 11 (Caching)
 
 ## Scope
 
@@ -23,12 +20,12 @@ without dropping a single in-flight request. Four deliverables:
    requests — *including the next request on an existing keep-alive
    connection* — see the new one.
 4. **Explained, deliberately not implemented** (each gets its "why" in code
-   or PROGRESS and a quiz question): **graceful restart** (FD passing /
+   or PROGRESS and a question): **graceful restart** (FD passing /
    `SO_REUSEPORT` binary swap — the KB itself notes the industry answer is
    increasingly "let the orchestrator roll pods") and **worker processes**
    (nginx's master/worker exists because C segfaults; Rust panics are
    per-task and Pingora ships single-process multi-threaded on this exact
-   argument — L9 already documented our runtime's shape).
+   argument — OS internals already documented our runtime's shape).
 
 ## Decisions
 
@@ -78,11 +75,11 @@ owns every value's grammar; the file cannot drift from the flags.
   `listener.accept()` in the accept loop. On signal: break the loop —
   dropping the listener closes the socket, new connections are refused by
   the kernel.
-- **Drain tracking is already built:** L8's `ConnLimiter` counts every live
+- **Drain tracking is already built:** the security and TLS part's `ConnLimiter` counts every live
   connection and releases on `Drop` through every exit path. Shutdown polls
   `limiter.in_flight()` to zero (100 ms ticks) under a
   `tokio::time::timeout(drain deadline)`. No new counters, no watch
-  channels — the RAII guard that L8 built for security is exactly a drain
+  channels — the RAII guard that security and TLS built for security is exactly a drain
   tracker.
 - **Keep-alive connections must not linger:** a process-wide
   `AtomicBool` (`shutting_down`), checked by `serve_one` after each
@@ -99,7 +96,7 @@ owns every value's grammar; the file cannot drift from the flags.
 The KB names the Rust pattern and this design follows it with std only:
 the shared handle is `RwLock<Arc<RouteTable>>` (arc-swap without the
 dependency). Request path: `routes.read().clone()` — a refcount bump under
-a read lock held for nanoseconds, never across `.await` (the L9 rule,
+a read lock held for nanoseconds, never across `.await` (the OS internals rule,
 compiler-enforced as ever). Reload path: build the ENTIRE new table off to
 the side (parse, validate, resolve upstreams, spawn nothing yet), then
 `*routes.write() = Arc::new(new_table)`.
@@ -111,7 +108,7 @@ the side (parse, validate, resolve upstreams, spawn nothing yet), then
   with until it finishes. The old `Arc` frees itself when its last holder
   drops — ownership solving the torn-read problem by construction.
 - **Validation is wholesale:** the new file parses completely and builds a
-  full `RouteTable` (every startup guardrail from L5/L6/L8 runs) before
+  full `RouteTable` (every startup guardrail from proxy headers / middleware / security and TLS runs) before
   the swap; any error keeps the old config live and logs at ERROR with the
   reason. A reload can never take a working proxy down.
 - **Probers follow the table's lifetime via `Weak`.** `spawn_probers`
@@ -127,8 +124,8 @@ the side (parse, validate, resolve upstreams, spawn nothing yet), then
   config file's own comments — the same line nginx draws for listeners.
   SIGHUP with startup-only changes in the file logs a WARN naming the
   ignored keys and applies the rest. Metrics' upstream label slots are
-  fixed at startup (the L10 seam, now real): a reload-introduced upstream
-  name records under `upstream="-"`; noted, accepted, quiz fodder.
+  fixed at startup (the observability seam, now real): a reload-introduced upstream
+  name records under `upstream="-"`; noted, accepted, worth knowing.
 
 ### 4. What is deliberately NOT built
 
@@ -140,7 +137,7 @@ the side (parse, validate, resolve upstreams, spawn nothing yet), then
   swap) separately.
 - **Worker processes**: Rust's per-task panic isolation removes the
   crash-containment argument; Pingora ships single-process on exactly
-  this reasoning. L9 documented the 8-thread work-stealing runtime.
+  this reasoning. OS internals documented the 8-thread work-stealing runtime.
 - **File watching** (inotify/kqueue auto-reload): SIGHUP is the interface
   every process manager already speaks; a watcher adds a platform API and
   debounce logic to save typing `kill -HUP`.
@@ -159,7 +156,7 @@ the side (parse, validate, resolve upstreams, spawn nothing yet), then
 ## Error handling
 
 - Bad config at boot: exit 1 with the parse/validation error, no socket
-  bound (the L8 guardrail posture).
+  bound (the security and TLS guardrail posture).
 - Bad config at reload: ERROR log, old config stays live, proxy unaffected.
 - `--validate`: exit 0 + "config OK" or exit 1 + the error; nothing bound.
 - Drain deadline expiry: WARN with the count of connections cut.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 4: Health Checks</title>
+<title>Ferrum KB — Health Checks</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,18 +101,18 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 4 of 14 &middot; Health Checks</div>
+  <div class="eyebrow">Ferrum KB &middot; Health Checks</div>
   <h1>Health Checks<br/><span style="font-size:.6em;color:var(--muted)">One circuit breaker per server, fed from two directions</span></h1>
-  <p class="sub">Level 4 stops sending traffic to backends that are down, routes around them automatically, and lets them rejoin once they recover &mdash; with no manual intervention. Seven Build.md items (active checks, passive checks, retries, exponential backoff, circuit breaker, failure detection, recovery) collapse into <em>one</em> three-state breaker per server, grounded in <code>balancer.rs</code>, <code>health.rs</code>, and <code>proxy.rs</code>.</p>
+  <p class="sub">The health checks part stops sending traffic to backends that are down, routes around them automatically, and lets them rejoin once they recover &mdash; with no manual intervention. Seven items from the course outline (active checks, passive checks, retries, exponential backoff, circuit breaker, failure detection, recovery) collapse into <em>one</em> three-state breaker per server, grounded in <code>balancer.rs</code>, <code>health.rs</code>, and <code>proxy.rs</code>.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + curious engineers</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: balancer.rs / health.rs / proxy.rs</span>
     <span class="badge">Reading time: ~22 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a>
-    &nbsp;&middot;&nbsp; <a href="Level-03-Load-Balancing.html">&larr; Level 3: Load Balancing</a>
-    &nbsp;&middot;&nbsp; <a href="Level-05-Proxy-Headers.html">Level 5: Proxy Headers &rarr;</a>
+    &nbsp;&middot;&nbsp; <a href="load-balancing.html">&larr; Load Balancing</a>
+    &nbsp;&middot;&nbsp; <a href="proxy-headers.html">Proxy Headers &rarr;</a>
   </p>
 </header>
 
@@ -132,7 +132,7 @@
   <h2>Compare</h2>
   <a href="#industry">Industry Comparison</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
@@ -140,9 +140,9 @@
 
 <section id="exec-summary">
   <h2>Executive Summary</h2>
-  <p class="lead">Level 3 left a deliberate seam: <code>Server::available()</code> was hardcoded <code>true</code> but already consulted by every selection branch. Level 4 fills that seam with a real circuit breaker &mdash; and ejection "just worked" with zero changes to the <code>select</code> logic.</p>
-  <p>The insight that shapes the whole level: active checks, passive checks, failure detection, recovery, circuit breaking, and backoff are <strong>not seven independent features</strong>. They are facets of <em>one circuit breaker per server</em>. Failure detection and recovery are its transitions; the breaker <em>is</em> the circuit breaker; backoff paces its recovery attempts; and active/passive checks are just two feeders of the same success/failure signal. Only <strong>retry</strong> is genuinely separate &mdash; it acts on the breaker's verdict.</p>
-  <p>The <code>Breaker</code> (in <code>balancer.rs</code>) is a three-state machine: <strong>Closed</strong> (serving), <strong>Open</strong> (tripped, cooling down), <strong>HalfOpen</strong> (exactly one recovery trial outstanding). It is pure sync &mdash; all <code>Relaxed</code> atomics, every method takes an injected <code>now: Instant</code> &mdash; so it unit-tests without sockets or sleeping, the same discipline that kept Level 3's algorithms testable.</p>
+  <p class="lead">The load balancing part left a deliberate seam: <code>Server::available()</code> was hardcoded <code>true</code> but already consulted by every selection branch. The health checks part fills that seam with a real circuit breaker &mdash; and ejection "just worked" with zero changes to the <code>select</code> logic.</p>
+  <p>The insight that shapes the whole part: active checks, passive checks, failure detection, recovery, circuit breaking, and backoff are <strong>not seven independent features</strong>. They are facets of <em>one circuit breaker per server</em>. Failure detection and recovery are its transitions; the breaker <em>is</em> the circuit breaker; backoff paces its recovery attempts; and active/passive checks are just two feeders of the same success/failure signal. Only <strong>retry</strong> is genuinely separate &mdash; it acts on the breaker's verdict.</p>
+  <p>The <code>Breaker</code> (in <code>balancer.rs</code>) is a three-state machine: <strong>Closed</strong> (serving), <strong>Open</strong> (tripped, cooling down), <strong>HalfOpen</strong> (exactly one recovery trial outstanding). It is pure sync &mdash; all <code>Relaxed</code> atomics, every method takes an injected <code>now: Instant</code> &mdash; so it unit-tests without sockets or sleeping, the same discipline that kept the load balancing part's algorithms testable.</p>
   <p>Two feeds pour into the <em>same</em> breaker counters via <code>Server::record_success</code> / <code>record_failure</code>. <strong>Passive</strong>: real client exchanges, scored on <code>Lease</code> drop. <strong>Active</strong>: a background prober in <code>health.rs</code>, one task per upstream, issuing <code>GET /health</code>. Neither feed knows the other exists, so a trafficked server trips from client failures without waiting for a probe, and an idle server still recovers via probes &mdash; each feed covers the other's blind spot.</p>
   <p>The <strong>retry loop</strong> in <code>proxy.rs</code> makes a dead backend invisible to clients. It re-picks on connect failure, but only when three gates all hold: attempts remain (cap <code>MAX_RETRIES = 2</code>), the method is idempotent, and no request-body bytes have been forwarded yet. <strong>Exponential backoff</strong> starts at 1s, doubles on each failed HalfOpen trial, caps at 30s, and resets to base on recovery.</p>
   <p>Building this surfaced a <strong>real bug</strong>: with the default <code>success_threshold = 2</code>, active-only recovery deadlocked. <code>probe_due</code> returned <code>None</code> for HalfOpen after the single admitted trial, so <code>consec_success</code> froze at 1 &mdash; and because clients are blocked in HalfOpen too, no passive success could finish the job. The fix and its regression test are covered in full below. 72 unit tests pass; ejection, recovery, retry, and the cap were all live-verified against Python backends with default config.</p>
@@ -151,20 +151,20 @@
 
 <section id="big-picture">
   <h2>The Big Picture</h2>
-  <p class="lead">Level 4 does not add a new stage to the request path so much as make an existing one <em>honest</em>: the <code>pick()</code> step now genuinely excludes dead servers, and a new retry loop wraps the connect step.</p>
-  <p>In Level 3, <code>upstream.pick()</code> returned a <code>Lease</code> and the proxy connected to <code>lease.addr()</code> exactly once; a connect failure meant a 502. Level 4 keeps that shape but adds two things around it: <code>pick()</code>'s selection now skips any server whose breaker is not <code>Closed</code>, and a <em>retry loop</em> re-picks on connect failure. Off to the side, a background prober task feeds each server's breaker independently of any client request.</p>
+  <p class="lead">The health checks part does not add a new stage to the request path so much as make an existing one <em>honest</em>: the <code>pick()</code> step now genuinely excludes dead servers, and a new retry loop wraps the connect step.</p>
+  <p>In load balancing, <code>upstream.pick()</code> returned a <code>Lease</code> and the proxy connected to <code>lease.addr()</code> exactly once; a connect failure meant a 502. The health checks part keeps that shape but adds two things around it: <code>pick()</code>'s selection now skips any server whose breaker is not <code>Closed</code>, and a <em>retry loop</em> re-picks on connect failure. Off to the side, a background prober task feeds each server's breaker independently of any client request.</p>
   <figure>
 <pre class="mermaid">
 flowchart LR
-  C["Client"] --> A["Accept + parse<br/>(Level 1)"]
-  A --> R["Route match<br/>(Level 2)"]
-  R --> P["pick(client_ip)<br/>skips breaker != Closed<br/>Level 3 seam, now real"]
+  C["Client"] --> A["Accept + parse<br/>(core networking)"]
+  A --> R["Route match<br/>(routing)"]
+  R --> P["pick(client_ip)<br/>skips breaker != Closed<br/>The load balancing part seam, now real"]
   P --> K["connect(lease.addr())"]
   K -->|"connect fail + gates"| P
   K -->|"ok"| F["Forward + stream response"]
-  F --> D["Drop lease:<br/>mark_success / mark_failure<br/>(passive feed) — THIS LEVEL"]
+  F --> D["Drop lease:<br/>mark_success / mark_failure<br/>(passive feed) — THIS PART"]
   D --> C
-  HP["health.rs prober task<br/>GET /health — THIS LEVEL"] -.->|"active feed"| BR["Breaker<br/>(per Server)"]
+  HP["health.rs prober task<br/>GET /health — THIS PART"] -.->|"active feed"| BR["Breaker<br/>(per Server)"]
   D -.->|"passive feed"| BR
   BR -.->|"allows_traffic()"| P
   style P fill:#1a8ae5,color:#fff,stroke:#0b1626
@@ -172,7 +172,7 @@ flowchart LR
   style HP fill:#bcd8f5,stroke:#0b1626
   style D fill:#bcd8f5,stroke:#0b1626
 </pre>
-<figcaption>Where Level 4 lives. The breaker (center) is the single source of truth; the prober and the lease-drop both feed it, and <code>pick()</code> reads its verdict. The dashed loop from <code>connect</code> back to <code>pick</code> is the retry.</figcaption>
+<figcaption>Where the health checks part lives. The breaker (center) is the single source of truth; the prober and the lease-drop both feed it, and <code>pick()</code> reads its verdict. The dashed loop from <code>connect</code> back to <code>pick</code> is the retry.</figcaption>
   </figure>
   <div class="callout analogy">
     <strong>Analogy:</strong> think of each backend as a circuit in your house. Under a fault, the breaker <em>trips</em> (Open) &mdash; not because someone flipped it, but because too much current flowed. You don't immediately shove it back on; you wait, then flip it <em>halfway</em> and watch (HalfOpen). If the light stays on for a beat, you commit it fully (Closed). If it sparks again, back off &mdash; and wait <em>longer</em> this time. The prober is the person testing the switch; the client traffic is the current the breaker was protecting.
@@ -213,7 +213,7 @@ stateDiagram-v2
     <p>Every field is an interior-mutable atomic, so all methods take <code>&amp;self</code> (the breaker is shared behind an <code>Arc&lt;Upstream&gt;</code> and mutated concurrently by many request tasks plus the prober). From <code>balancer.rs</code>:</p>
     <ul>
       <li><code>state: AtomicU8</code> &mdash; the current state.</li>
-      <li><code>open_until_nanos: AtomicU64</code> &mdash; when the Open cooldown ends, as nanoseconds since a process-start <code>Instant</code> baseline (the same baseline trick Level 3 used for its PRNG seed). The prober reads this to answer "is this server due?"</li>
+      <li><code>open_until_nanos: AtomicU64</code> &mdash; when the Open cooldown ends, as nanoseconds since a process-start <code>Instant</code> baseline (the same baseline trick the load balancing part used for its PRNG seed). The prober reads this to answer "is this server due?"</li>
       <li><code>backoff_nanos: AtomicU64</code> &mdash; the current cooldown length; doubles on each failed trial, capped at <code>backoff_max</code>, reset to <code>backoff_base</code> on recovery.</li>
       <li><code>consec_fail: AtomicUsize</code>, <code>consec_success: AtomicUsize</code> &mdash; consecutive counters, each zeroed by the opposite outcome.</li>
     </ul>
@@ -234,7 +234,7 @@ stateDiagram-v2
       <li><strong>Closed</strong>: <code>consec_fail = 0</code> &mdash; a good result clears a partial failure run, so failures must be <em>consecutive</em> to trip.</li>
       <li><strong>Open</strong>: no-op &mdash; shouldn't happen (traffic is blocked in Open), and we ignore it rather than let a stray success silently un-trip the breaker.</li>
     </ul>
-    <p><code>allows_traffic() -&gt; bool</code> is simply <code>state == Closed</code>. Because <code>Server::available()</code> now calls it, <strong>every Level 3 selection algorithm already respects it</strong> &mdash; no selection-logic changes were needed.</p>
+    <p><code>allows_traffic() -&gt; bool</code> is simply <code>state == Closed</code>. Because <code>Server::available()</code> now calls it, <strong>every the load balancing part selection algorithm already respects it</strong> &mdash; no selection-logic changes were needed.</p>
     <div class="callout warn"><strong>Watch out:</strong> both transition methods return <code>Option&lt;(BreakerState, BreakerState)&gt;</code> &mdash; <code>Some((from, to))</code> only when a transition actually happened. That is what the caller logs as a one-line state-change message; a no-op returns <code>None</code> and logs nothing.</div>
   </article>
 
@@ -271,7 +271,7 @@ stateDiagram-v2
 
   <article class="concept">
     <h3>Passive feed &mdash; real client traffic on <code>Lease</code> drop</h3>
-    <p>Level 3's RAII <code>Lease</code> already wraps every request and fires on <code>Drop</code>. Level 4 extends it with an explicit <em>outcome</em>: an <code>Option&lt;bool&gt;</code> the proxy sets before the lease drops.</p>
+    <p>The load balancing part's RAII <code>Lease</code> already wraps every request and fires on <code>Drop</code>. The health checks part extends it with an explicit <em>outcome</em>: an <code>Option&lt;bool&gt;</code> the proxy sets before the lease drops.</p>
     <ul>
       <li><code>Lease::mark_success()</code> / <code>mark_failure()</code> set the outcome field.</li>
       <li>On <code>Drop</code>: release <code>inflight</code> (unchanged, unconditional), record the EWMA if served (unchanged), and <strong>if the outcome is set</strong>, call the matching breaker method. If the outcome is <code>None</code> (task cancelled mid-flight, or we never got far enough to judge), the breaker is left untouched &mdash; <strong>we never guess an outcome</strong>.</li>
@@ -331,7 +331,7 @@ flowchart TD
   <article class="concept">
     <h3>Why reset matters &mdash; the flapping backend</h3>
     <p>Consider a backend that <em>flaps</em>: healthy for a while, then a burst of failures, then healthy again, repeatedly. With reset, each healthy stretch brings the backoff back to 1s, so recovery is fast when the server is genuinely up. <strong>Without</strong> reset, the backoff would ratchet upward forever &mdash; after a few flap cycles a server that is currently perfectly healthy would still be stuck behind a 30s cooldown, punished for its past. Reset says "the past is settled; judge you on now."</p>
-    <div class="callout warn"><strong>The tension:</strong> doubling protects a genuinely dead server from being probed every tick; resetting protects a recovered server from being penalized. Both are needed &mdash; that is exactly quiz question 7.</div>
+    <div class="callout warn"><strong>The tension:</strong> doubling protects a genuinely dead server from being probed every tick; resetting protects a recovered server from being penalized. Both are needed &mdash; that is exactly question 7.</div>
   </article>
 
   <figure>
@@ -360,18 +360,18 @@ flowchart LR
       <li><strong>Probe concurrently</strong> &mdash; spawn each probe and join, so one slow server cannot delay the others within a tick.</li>
       <li><strong>Map the result</strong> via <code>apply_probe_result</code>: <code>2xx</code> &rarr; <code>record_success</code>, else <code>record_failure</code>; log any transition.</li>
     </ol>
-    <p>Each probe (<code>probe_once</code>) opens a TCP connection under <code>hc_timeout</code> (default 1s), sends a minimal <code>GET &lt;path&gt; HTTP/1.1</code> with <code>Host</code> and <code>Connection: close</code>, and reads the response head with the existing Level 1 helpers. The prober <strong>reuses the connect+write+read-head code</strong> rather than re-implementing HTTP; the only new concern is issuing a fixed <code>GET</code> and checking the status class.</p>
+    <p>Each probe (<code>probe_once</code>) opens a TCP connection under <code>hc_timeout</code> (default 1s), sends a minimal <code>GET &lt;path&gt; HTTP/1.1</code> with <code>Host</code> and <code>Connection: close</code>, and reads the response head with the existing the core networking part helpers. The prober <strong>reuses the connect+write+read-head code</strong> rather than re-implementing HTTP; the only new concern is issuing a fixed <code>GET</code> and checking the status class.</p>
   </article>
 
   <article class="concept">
-    <h3>The lifecycle detail: <code>Arc</code> at L4, <code>Weak</code> after L12</h3>
-    <p>As designed at Level 4, each prober task held an <code>Arc&lt;Upstream&gt;</code> &mdash; harmless while route tables were immortal. Level 12 (hot reload) later changed each task to hold a <code>Weak&lt;Upstream&gt;</code> and re-upgrade per tick: the strong refs live in the route table(s), so when a reload swaps the table and the last request drops the old <code>Arc&lt;RouteTable&gt;</code>, the old pool's prober finds its upgrade failing and exits within one interval. The <code>Weak</code> <em>is</em> the shutdown signal &mdash; no kill channel, no registry.</p>
-    <div class="callout"><strong>Honesty note:</strong> the current <code>health.rs</code> already carries the L12 <code>Weak</code> form. At Level 4 the task simply owned the <code>Arc</code>; the <code>Weak</code> refinement is a later level's fix for a leak that only mattered once tables became mutable.</div>
+    <h3>The lifecycle detail: <code>Arc</code> at health checks, <code>Weak</code> after production features</h3>
+    <p>As designed at health checks, each prober task held an <code>Arc&lt;Upstream&gt;</code> &mdash; harmless while route tables were immortal. The production features part (hot reload) later changed each task to hold a <code>Weak&lt;Upstream&gt;</code> and re-upgrade per tick: the strong refs live in the route table(s), so when a reload swaps the table and the last request drops the old <code>Arc&lt;RouteTable&gt;</code>, the old pool's prober finds its upgrade failing and exits within one interval. The <code>Weak</code> <em>is</em> the shutdown signal &mdash; no kill channel, no registry.</p>
+    <div class="callout"><strong>Honesty note:</strong> the current <code>health.rs</code> already carries the production features <code>Weak</code> form. At the health checks part the task simply owned the <code>Arc</code>; the <code>Weak</code> refinement is a later part's fix for a leak that only mattered once tables became mutable.</div>
   </article>
 
   <article class="concept">
     <h3>Non-goals on the probe path</h3>
-    <p>The prober deliberately does <em>not</em> rewrite headers (XFF etc. &mdash; that is Level 5; probes send a bare <code>GET</code>), does <em>not</em> reuse connections (Level 7; each probe opens and closes one TCP connection), and emits no metrics (Level 10; observability here is the per-request log line plus a one-line state-transition log). Keeping the prober minimal keeps the breaker the star.</p>
+    <p>The prober deliberately does <em>not</em> rewrite headers (XFF etc. &mdash; that is the proxy headers part; probes send a bare <code>GET</code>), does <em>not</em> reuse connections (performance; each probe opens and closes one TCP connection), and emits no metrics (observability; observability here is the per-request log line plus a one-line state-transition log). Keeping the prober minimal keeps the breaker the star.</p>
   </article>
 </section>
 
@@ -404,7 +404,7 @@ flowchart LR
   <article class="concept">
     <h3>Only a failed <em>connect</em> retries</h3>
     <p>A failure <em>after</em> the request head was sent &mdash; backend 5xx, mid-response I/O error &mdash; is not safely replayable: part of a possibly non-idempotent request already reached a backend. Such a failure still records into the breaker (via <code>mark_failure</code>), but the error/response is returned to the client. <code>502 Bad Gateway</code> surfaces only when attempts are exhausted or no healthy server remains.</p>
-    <div class="callout warn"><strong>Concrete pre-body danger (quiz Q4):</strong> imagine a <code>PUT /account/balance</code> that streams a large body. If we dropped the pre-body gate and the connection to backend A failed <em>after</em> half the body streamed, retrying onto backend B would send the whole body again &mdash; but A may already have applied the partial write. Even an idempotent method is only idempotent if the <em>whole</em> request is replayed exactly once; a partial-then-full double-send corrupts data. The pre-body gate is what makes "idempotent" actually safe.</div>
+    <div class="callout warn"><strong>Concrete pre-body danger (question 4):</strong> imagine a <code>PUT /account/balance</code> that streams a large body. If we dropped the pre-body gate and the connection to backend A failed <em>after</em> half the body streamed, retrying onto backend B would send the whole body again &mdash; but A may already have applied the partial write. Even an idempotent method is only idempotent if the <em>whole</em> request is replayed exactly once; a partial-then-full double-send corrupts data. The pre-body gate is what makes "idempotent" actually safe.</div>
   </article>
 
   <figure>
@@ -434,7 +434,7 @@ flowchart TD
 
 <section id="deadlock">
   <h2>The HalfOpen Recovery-Deadlock Bug</h2>
-  <p class="lead">Building Level 4 surfaced a real bug that the direct-call unit tests missed and only live verification (and a prober-shaped test) caught. It is the most instructive part of the level.</p>
+  <p class="lead">Building the health checks part surfaced a real bug that the direct-call unit tests missed and only live verification (and a prober-shaped test) caught. It is the most instructive part of the part.</p>
 
   <article class="concept">
     <h3>The symptom</h3>
@@ -465,12 +465,12 @@ flowchart TD
     <p>A prober-loop-shaped <strong>regression test</strong> now guards it: it drives recovery the way the prober does (alternating <code>probe_due</code> / <code>record_success</code> per tick) and asserts the breaker reaches <code>Closed</code> with the default threshold &mdash; the exact case the old direct-call test missed. Re-verified live: <code>HalfOpen-&gt;Closed</code>, backoff reset to 1s, and the recovered backend split traffic 3/3/3.</p>
   </article>
 
-  <div class="callout analogy"><strong>The lesson (quiz Q6):</strong> "exactly one trial per cooldown" and "keep probing while HalfOpen" sound contradictory but aren't. The <em>ceiling</em> that matters is "at most one probe per cooldown <em>for a server that keeps failing</em>" &mdash; and that is enforced by a failed trial re-opening with a bigger backoff, not by refusing to re-probe. A server that is <em>answering</em> should be probed until it clears the bar. Conflating those two invariants is what caused the deadlock.</div>
+  <div class="callout analogy"><strong>The lesson (question 6):</strong> "exactly one trial per cooldown" and "keep probing while HalfOpen" sound contradictory but aren't. The <em>ceiling</em> that matters is "at most one probe per cooldown <em>for a server that keeps failing</em>" &mdash; and that is enforced by a failed trial re-opening with a bigger backoff, not by refusing to re-probe. A server that is <em>answering</em> should be probed until it clears the bar. Conflating those two invariants is what caused the deadlock.</div>
 </section>
 
 <section id="code-map">
   <h2>Code Map</h2>
-  <p class="lead">What Level 4 added or changed, verified against <code>rproxy/src/</code>.</p>
+  <p class="lead">What the health checks part added or changed, verified against <code>rproxy/src/</code>.</p>
   <table>
     <thead><tr><th>File / item</th><th>New?</th><th>Responsibility</th></tr></thead>
     <tbody>
@@ -506,12 +506,12 @@ flowchart TD
       <tr><td><strong>Ferrum (ours)</strong></td><td>Active prober in <code>health.rs</code>, one task per upstream, <code>GET /health</code>, fixed interval.</td><td>Passive via <code>Lease</code> drop into the <em>same</em> breaker. Per-server threshold only &mdash; <strong>no outlier detection across the pool</strong>.</td><td>One global cap (2), three fixed gates (idempotent + pre-body + attempts). No budgets, no hedging.</td></tr>
     </tbody>
   </table>
-  <div class="callout"><strong>The honest trade-off:</strong> our unifying idea &mdash; one breaker fed by both active and passive signals, with <code>rise</code>/<code>fall</code>-style thresholds &mdash; is close in spirit to HAProxy's <code>observe</code> + checks. What we deliberately skip is Envoy's league: cross-pool outlier detection, retry budgets, per-try timeouts, and hedged requests. Those are aggregate / statistical machinery; the lesson at this level is the <em>mechanism</em> of one breaker, so we keep it strictly per-server and threshold-based. As of 2026, nginx active checks remain a commercial (Plus) feature; the OSS build is passive-only.</div>
+  <div class="callout"><strong>The honest trade-off:</strong> our unifying idea &mdash; one breaker fed by both active and passive signals, with <code>rise</code>/<code>fall</code>-style thresholds &mdash; is close in spirit to HAProxy's <code>observe</code> + checks. What we deliberately skip is Envoy's league: cross-pool outlier detection, retry budgets, per-try timeouts, and hedged requests. Those are aggregate / statistical machinery; the lesson at this part is the <em>mechanism</em> of one breaker, so we keep it strictly per-server and threshold-based. As of 2026, nginx active checks remain a commercial (Plus) feature; the OSS build is passive-only.</div>
 </section>
 
 <section id="quiz">
-  <h2>Quiz</h2>
-  <p class="lead">Copied verbatim from PROGRESS.md (<code>### Level 4 quiz</code>). Vessey answers these before Level 5 &mdash; no answers provided here.</p>
+  <h2>Questions</h2>
+  <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
   <div class="qa">
     <ol>
       <li><code>allows_traffic()</code> is true only in <code>Closed</code>, not in <code>HalfOpen</code>. Why must client traffic stay blocked while a recovery probe is outstanding?</li>
@@ -573,7 +573,7 @@ health: 127.0.0.1:9001 HalfOpen-&gt;Closed (recovered)</code></pre>
       <tr><td><strong>Exponential backoff</strong></td><td>Cooldown that doubles on each failed trial, caps, and resets on recovery.</td></tr>
       <tr><td><strong>Idempotent</strong></td><td>A method safe to re-send: replaying causes no additional side effect.</td></tr>
       <tr><td><strong>Pre-body</strong></td><td>Still at the connect stage; no request-body bytes forwarded yet &mdash; the only safe time to retry.</td></tr>
-      <tr><td><strong>EWMA</strong></td><td>Exponentially-weighted moving average of round-trip time (Level 3), recorded on lease drop when served.</td></tr>
+      <tr><td><strong>EWMA</strong></td><td>Exponentially-weighted moving average of round-trip time (load balancing), recorded on lease drop when served.</td></tr>
     </tbody>
   </table>
 </section>
@@ -582,8 +582,8 @@ health: 127.0.0.1:9001 HalfOpen-&gt;Closed (recovered)</code></pre>
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 4: Health Checks &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy. Verified against <code>rproxy/src/balancer.rs</code>, <code>health.rs</code>, <code>proxy.rs</code> and PROGRESS.md. Comparisons to nginx / Apache httpd / HAProxy / Envoy reflect their architecture as of 2026 and are qualified where uncertain.</p>
+  <p>Ferrum KB &mdash; Health Checks</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

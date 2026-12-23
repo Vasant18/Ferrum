@@ -1,30 +1,26 @@
-# Level 3 — Load Balancing: Design
+# Load Balancing: Design
 
-**Date:** 2026-08-03
-**Course:** [Build.md](../../../Build.md) Level 3
-**Status:** approved, ready for implementation planning
-**Mode:** "I implement, you learn" — heavy in-code teaching comments, quiz at the end
 
 ## Goal
 
 Turn each route's single backend address into a *pool* of servers, and choose
 one server per request using a configurable algorithm. Seven algorithms, as
-specified in Build.md:
+specified in the course outline:
 
 Round Robin, Weighted Round Robin, Random, Least Connections,
 Least Response Time, IP Hash, Consistent Hashing.
 
-## Non-goals (owned by later levels)
+## Non-goals (owned by later parts)
 
-- **Health checks, liveness, retry-on-failure** — Level 4. A dead server is
+- **Health checks, liveness, retry-on-failure** — the health checks part. A dead server is
   still picked and still yields `502`. We leave a documented seam for this
   (see `Server::available()` below) but do not implement it.
-- **Connection pooling / reuse of backend sockets** — Level 7. Still one
+- **Connection pooling / reuse of backend sockets** — the performance part. Still one
   backend TCP connection per request.
-- **Metrics endpoints, structured logs** — Level 10. Observability here is a
+- **Metrics endpoints, structured logs** — the observability part. Observability here is a
   single extended `println!` line per request.
 - **Cookie-based session affinity** — hash-based affinity only (client IP).
-  Cookie affinity needs header rewriting (Level 5) and middleware (Level 6).
+  Cookie affinity needs header rewriting (proxy headers) and middleware.
 
 ## Architecture
 
@@ -80,12 +76,12 @@ Changes to existing code:
 | Load-aware | LeastConnections, LeastResponseTime | atomics under contention, `Ordering`, **`Drop` as the only correct release path** |
 | Hash-based | IpHash, ConsistentHash | modulo-rehash disaster → virtual-node ring; `partition_point` binary search |
 
-### Seams left for later levels
+### Seams left for later parts
 
 - `Server::available() -> bool`, hardcoded `true`, called by every `pick()`.
-  Level 4 makes it read a health flag; no call-site changes needed then.
+  The health checks part makes it read a health flag; no call-site changes needed then.
 - `Lease` already records round-trip time into the server's EWMA on drop.
-  Level 4's passive health checks and Level 10's metrics both read it.
+  The health checks part's passive health checks and the observability part's metrics both read it.
 
 ## Config surface (CLI)
 
@@ -219,7 +215,7 @@ chosen server:
 ```
 
 Enough to *see* balancing happen under a `curl` loop, with zero new
-machinery. Real metrics are Level 10.
+machinery. Real metrics are the observability part.
 
 ## Testing
 
@@ -253,7 +249,7 @@ Existing 36 tests must keep passing unmodified except for mechanical
 **Live verification:** 3 python backends on :9001–:9003, `curl` in a loop
 against each algorithm, confirm the distribution from the log lines; confirm
 `iphash`/`chash` pin a single client to one server; confirm a dead server in
-an `lc` pool still returns 502 (documenting that Level 4 fixes this).
+an `lc` pool still returns 502 (documenting that the health checks part fixes this).
 
 ## Implementation order
 
@@ -264,4 +260,4 @@ an `lc` pool still returns 502 (documenting that Level 4 fixes this).
 4. Stateless group: Random, Weighted RR + tests.
 5. Load-aware group: LeastConnections, LeastResponseTime + tests.
 6. Hash group: IpHash, ConsistentHash + tests.
-7. Log line, live verification, PROGRESS.md update, quiz questions.
+7. Log line, live verification, PROGRESS.md update.

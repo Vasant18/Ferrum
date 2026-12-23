@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 10: Observability</title>
+<title>Ferrum KB — Observability</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,19 +101,19 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 10 of 14 &middot; Observability</div>
+  <div class="eyebrow">Ferrum KB &middot; Observability</div>
   <h1>Observability<br/><span style="font-size:.6em;color:var(--muted)">the 3 a.m. question, answered in 30 seconds</span></h1>
-  <p class="sub">"The site is slow" must resolve to <em>which backend, which route, which percentile</em> before you finish your coffee. Level 10 gives Ferrum the three pillars — a JSON access log, a from-scratch metrics registry, and per-stage timings — built with zero new dependencies, because the internals (the Prometheus text format, why histograms are pre-allocated buckets, why counters must be lock-free atomics) <em>are</em> the lesson.</p>
+  <p class="sub">"The site is slow" must resolve to <em>which backend, which route, which percentile</em> before you finish your coffee. The observability part gives Ferrum the three pillars — a JSON access log, a from-scratch metrics registry, and per-stage timings — built with zero new dependencies, because the internals (the Prometheus text format, why histograms are pre-allocated buckets, why counters must be lock-free atomics) <em>are</em> the lesson.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + the curious</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: logs + metrics + traces, from scratch</span>
     <span class="badge">New files: metrics.rs, logging.rs, admin.rs</span>
     <span class="badge">Reading time: ~24 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-09-OS-Internals.html">&larr; Level 9: OS Internals</a> &nbsp;&middot;&nbsp;
-    <a href="Level-11-Caching.html">Level 11: Caching &rarr;</a>
+    <a href="os-internals.html">&larr; OS Internals</a> &nbsp;&middot;&nbsp;
+    <a href="caching.html">Caching &rarr;</a>
   </p>
 </header>
 
@@ -133,16 +133,16 @@
   <h2>Compare</h2>
   <a href="#industry">How Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
 <main>
   <section id="exec-summary">
     <h2>Executive Summary</h2>
-    <p class="lead">Level 10 makes Ferrum <strong>observable</strong>: it can now tell you not just what happened to one request, but what is happening to <em>all</em> of them, right now, versus an hour ago — the difference between an event stream and an aggregate.</p>
-    <p>Three pillars, proxy edition. <strong>Logs</strong> — one structured JSON line per request on stdout (<code>observe.rs</code>), plus a leveled human-readable error log on stderr (<code>logging.rs</code>); two streams because they have two audiences and must be redirectable independently. <strong>Metrics</strong> — a hand-rolled registry (<code>metrics.rs</code>) of <code>AtomicU64</code> counters, <code>AtomicI64</code> gauges, and fixed-bucket histograms, exposed in Prometheus text format. <strong>Traces</strong> — per-stage timings (route, connect, TTFB) stamped into <code>ReqCtx</code> and carried by the request ID Level 6 already propagates. Ferrum is a single hop, so W3C <code>traceparent</code> propagation was deliberately left out: the stage deltas answer the 3 a.m. question without a second instrumented service to trace into.</p>
-    <p>The design's first decision was <strong>zero new dependencies</strong>. The <code>metrics</code> and <code>tracing</code> crates would turn every lesson of this level into invisible config, and unlike Level 8's crypto nothing here is dangerous to hand-roll — a wrong histogram bucket is a wrong number on a graph, not a security hole. The registry follows the Level 7 hot-path rule applied to our own instrumentation: <strong>no mutex, no allocation at record time</strong>. Counters are labeled by status <em>class</em> (<code>code="2xx"</code>) and pre-resolved <code>UpstreamId</code>, never by path — a path label is an attacker-controlled cardinality bomb. Histograms store each observation in exactly one of nine buckets and defer the cumulative <code>le</code> arithmetic to scrape time, because scrapes are rare and requests are not. The duration clock starts <em>after</em> <code>read_head</code> returns so keep-alive idle time never pollutes the metric, and <code>requests_total</code> is recorded on every exit path. <code>/metrics</code> and <code>/health</code> live on a separate admin listener that is off by default — <code>/metrics</code> leaks reconnaissance gold, so exposing it must be a deliberate act. 230 unit tests (214 from Level 8 kept green, +16) and a full live verification back it.</p>
+    <p class="lead">The observability part makes Ferrum <strong>observable</strong>: it can now tell you not just what happened to one request, but what is happening to <em>all</em> of them, right now, versus an hour ago — the difference between an event stream and an aggregate.</p>
+    <p>Three pillars, proxy edition. <strong>Logs</strong> — one structured JSON line per request on stdout (<code>observe.rs</code>), plus a leveled human-readable error log on stderr (<code>logging.rs</code>); two streams because they have two audiences and must be redirectable independently. <strong>Metrics</strong> — a hand-rolled registry (<code>metrics.rs</code>) of <code>AtomicU64</code> counters, <code>AtomicI64</code> gauges, and fixed-bucket histograms, exposed in Prometheus text format. <strong>Traces</strong> — per-stage timings (route, connect, TTFB) stamped into <code>ReqCtx</code> and carried by the request ID the middleware part already propagates. Ferrum is a single hop, so W3C <code>traceparent</code> propagation was deliberately left out: the stage deltas answer the 3 a.m. question without a second instrumented service to trace into.</p>
+    <p>The design's first decision was <strong>zero new dependencies</strong>. The <code>metrics</code> and <code>tracing</code> crates would turn every lesson of this part into invisible config, and unlike the security and TLS part's crypto nothing here is dangerous to hand-roll — a wrong histogram bucket is a wrong number on a graph, not a security hole. The registry follows the performance part hot-path rule applied to our own instrumentation: <strong>no mutex, no allocation at record time</strong>. Counters are labeled by status <em>class</em> (<code>code="2xx"</code>) and pre-resolved <code>UpstreamId</code>, never by path — a path label is an attacker-controlled cardinality bomb. Histograms store each observation in exactly one of nine buckets and defer the cumulative <code>le</code> arithmetic to scrape time, because scrapes are rare and requests are not. The duration clock starts <em>after</em> <code>read_head</code> returns so keep-alive idle time never pollutes the metric, and <code>requests_total</code> is recorded on every exit path. <code>/metrics</code> and <code>/health</code> live on a separate admin listener that is off by default — <code>/metrics</code> leaks reconnaissance gold, so exposing it must be a deliberate act. 230 unit tests (214 from the security and TLS part kept green, +16) and a full live verification back it.</p>
   </section>
 
   <section id="big-picture">
@@ -154,11 +154,11 @@
 flowchart TD
   C["Client request"] --> RH["read_head (keep-alive idle lives HERE, excluded)"]
   RH --> CLK["⏱ clock starts: t_start"]
-  CLK --> PARSE["Parse head (L1)"]
-  PARSE --> ROUTE["Route match (L2)"]
+  CLK --> PARSE["Parse head (core networking)"]
+  PARSE --> ROUTE["Route match (routing)"]
   ROUTE --> TR["⏱ stamp t_route"]
-  TR --> MW["Middleware chain (L6): auth, rate-limit, id"]
-  MW --> LEASE["Balancer lease + connect / pool hit (L3/L4)"]
+  TR --> MW["Middleware chain (middleware): auth, rate-limit, id"]
+  MW --> LEASE["Balancer lease + connect / pool hit (load balancing / health checks)"]
   LEASE --> TC["⏱ stamp t_connect (0.0 on a pool hit)"]
   TC --> BR["Read backend response head"]
   BR --> TF["⏱ stamp t_first_byte (TTFB)"]
@@ -178,7 +178,7 @@ flowchart TD
   <section id="metrics">
     <h2>Metrics: atomics &amp; fixed buckets</h2>
     <span class="tag tech">metrics.rs</span>
-    <p class="lead">Instrumentation runs on <em>every</em> request, on the hot path, concurrently on all worker threads. So the same discipline as the Level 7 connection pool: <strong>no mutex, no allocation at record time</strong>. Every instrument is an atomic, and every label set is resolved to a pre-built slot at startup.</p>
+    <p class="lead">Instrumentation runs on <em>every</em> request, on the hot path, concurrently on all worker threads. So the same discipline as the performance part connection pool: <strong>no mutex, no allocation at record time</strong>. Every instrument is an atomic, and every label set is resolved to a pre-built slot at startup.</p>
 
     <p>The registry is a single <code>Metrics</code> struct built once in <code>main</code> and shared as <code>Arc&lt;Metrics&gt;</code> — the exact same lifetime and sharing story as <code>Arc&lt;RouteTable&gt;</code>. Like the route table, it is <em>read-shaped</em> after startup: the structure never mutates, only the atomic values inside it move.</p>
 
@@ -219,7 +219,7 @@ flowchart TD
     <h3 id="relaxed">Relaxed ordering, and why an increment is never lost</h3>
     <p>Every increment uses <code>Ordering::Relaxed</code>. That decision is worth defending, because the instinct under concurrency is to reach for <code>SeqCst</code>. Relaxed is correct here for two separate reasons:</p>
     <ul>
-      <li><strong>No lost increments.</strong> <code>fetch_add</code> is a read-modify-write atomic. The hardware guarantees the read, the add, and the write happen as one indivisible operation — two threads bumping the same counter cannot interleave and clobber each other, regardless of memory ordering. Ordering governs how <em>other</em> memory operations are seen relative to this one; it does not govern the atomicity of the RMW itself. This is <em>the</em> load-bearing claim for every counter in the file, so it is tested the same way Level 6 tested the sharded rate limiter: 8 threads × 10,000 increments, assert the total is exactly 80,000.</li>
+      <li><strong>No lost increments.</strong> <code>fetch_add</code> is a read-modify-write atomic. The hardware guarantees the read, the add, and the write happen as one indivisible operation — two threads bumping the same counter cannot interleave and clobber each other, regardless of memory ordering. Ordering governs how <em>other</em> memory operations are seen relative to this one; it does not govern the atomicity of the RMW itself. This is <em>the</em> load-bearing claim for every counter in the file, so it is tested the same way the middleware part tested the sharded rate limiter: 8 threads × 10,000 increments, assert the total is exactly 80,000.</li>
       <li><strong>Nothing to order.</strong> A metric increment has no happens-before relationship to protect. Nobody's read of one counter is supposed to establish anything about another. The stronger orderings buy synchronization guarantees that would only cost cache-line traffic for a benefit no reader here wants.</li>
     </ul>
     <div class="callout warn"><strong>What Relaxed does NOT give you, and why that's fine.</strong> A scrape can observe counter A's increment from a request before counter B's increment from the <em>same</em> request — the two writes are not ordered relative to each other. Prometheus tolerates that skew by design: every scrape is already a torn snapshot of a moving system. You are never promised that two counters are consistent at an instant; you are promised each one is individually correct. For metrics, that is exactly enough.</div>
@@ -265,7 +265,7 @@ pub fn upstream_id(&amp;self, name: &amp;str) -&gt; UpstreamId {
 
     <h3>The buckets are the schema</h3>
     <div class="formula">BUCKET_BOUNDS = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0] seconds &nbsp;(+ implicit +Inf)</div>
-    <p>Eight finite upper bounds plus an implicit <code>+Inf</code>, chosen to bracket what a local reverse proxy actually sees: sub-millisecond pool hits up through multi-second backend hangs. Level 7's backend response timeout is 10 s, so anything past 5 s lands in <code>+Inf</code> and is de facto "timed out or nearly." The bounds are a <code>const</code> array fixed at compile time — they are part of the <em>schema</em>, and changing them mid-flight would make cumulative counts incomparable across scrapes.</p>
+    <p>Eight finite upper bounds plus an implicit <code>+Inf</code>, chosen to bracket what a local reverse proxy actually sees: sub-millisecond pool hits up through multi-second backend hangs. The performance part's backend response timeout is 10 s, so anything past 5 s lands in <code>+Inf</code> and is de facto "timed out or nearly." The bounds are a <code>const</code> array fixed at compile time — they are part of the <em>schema</em>, and changing them mid-flight would make cumulative counts incomparable across scrapes.</p>
 
     <h3>Record: one bucket, a linear scan</h3>
     <pre><code>pub fn observe(&amp;self, d: Duration) {
@@ -303,7 +303,7 @@ pub fn upstream_id(&amp;self, name: &amp;str) -&gt; UpstreamId {
     <span class="tag tech">logging.rs</span>
     <p class="lead">Two output streams, two audiences. The JSON access log (stdout) is for machines; the error log (stderr) is for humans mid-incident. They must be redirectable independently — <code>2&gt;errors.log</code> — which is the entire reason the split exists.</p>
 
-    <p>Before this level, Ferrum's request path printed unconditionally: every request cost several <code>println!</code>s of routing, rewrite, and pick diagnostics. Those lines were priceless while <em>building</em> Levels 2–8 and are pure noise in operation — the classic reason log levels exist. They are now <code>debug!</code>, silent by default, and one <code>--log-level debug</code> brings them all back.</p>
+    <p>Before this part, Ferrum's request path printed unconditionally: every request cost several <code>println!</code>s of routing, rewrite, and pick diagnostics. Those lines were priceless while <em>building</em> Routing to security and TLS, are pure noise in operation — the classic reason log levels exist. They are now <code>debug!</code>, silent by default, and one <code>--log-level debug</code> brings them all back.</p>
 
     <h3>The macro checks the level BEFORE evaluating its arguments</h3>
     <p>This is the whole performance story of a log level, and it is easy to get wrong. A suppressed <code>debug!</code> must cost <em>one atomic load and a compare</em> — not a <code>format!</code> allocation that is immediately thrown away. The macro achieves this by gating on <code>enabled()</code> before touching <code>format_args!</code>:</p>
@@ -354,7 +354,7 @@ pub fn upstream_id(&amp;self, name: &amp;str) -&gt; UpstreamId {
     <p><strong>What structure buys you:</strong> <code>jq 'select(.status&gt;=500)'</code> replaces regex archaeology; <code>select(.status==401)</code>, group-by-upstream, percentile-of-<code>dur_ms</code> — all trivial. The prose version made every one of those a fragile field-position hack. <code>--log-plain</code> keeps the old human-readable line for eyeball debugging.</p>
 
     <h3>Log injection, upgraded: now it forges FIELDS</h3>
-    <p>The request target is attacker-controlled, and Level 6 already taught that an unescaped CR/LF forges a whole log <em>line</em>. The format change raises the stakes: in a JSON log an unescaped <code>"</code> doesn't just forge a line — it breaks out of the string and forges <em>fields</em>. Picture a target of:</p>
+    <p>The request target is attacker-controlled, and the middleware part already taught that an unescaped CR/LF forges a whole log <em>line</em>. The format change raises the stakes: in a JSON log an unescaped <code>"</code> doesn't just forge a line — it breaks out of the string and forges <em>fields</em>. Picture a target of:</p>
     <pre><code>/x","status":200,"forged":"y</code></pre>
     <p>A naive logger that string-interpolates that into <code>"target":"..."</code> produces a JSON object with an attacker-chosen <code>status:200</code> and a <code>forged</code> field — poisoning every downstream query that trusts the log. Worse, a raw control byte makes the whole line <em>unparseable</em>, which silently drops it from every <code>jq</code> query — an attacker's favorite outcome, because the evidence of the attack disappears. The RFC 8259 escaper runs on every dynamic value (keys are static, so only values pass through it):</p>
     <pre><code>pub fn json_escape(s: &amp;str) -&gt; String {
@@ -399,14 +399,14 @@ let mut req = http::parse_request_head(&amp;head_bytes)?;</code></pre>
     </ol>
 
     <h3>Deliberately tiny</h3>
-    <p>The admin server reuses the battle-tested Level 1 parser (<code>read_head</code> / <code>parse_request_head</code>) — a second hand-written parser is just a second bug surface — and <strong>nothing else</strong> from the proxy machinery. No routing, no middleware, no keep-alive, no pooling. One request per connection, <code>Connection: close</code>, done. A scraper hits it every ~15 s, so everything keep-alive would buy is rounding error, and everything it costs (drain-before-reuse discipline, poolability analysis) is complexity this endpoint exists to <em>observe</em>, not participate in.</p>
-    <p>It is not exempt from slowloris thinking, though: a <strong>5-second whole-exchange deadline</strong> (<code>ADMIN_TIMEOUT</code>) covers read plus write. A full <code>ConnLimiter</code> would be overkill for a localhost-default socket, but an unbounded read deadline would be the same mistake Level 8 spent a whole level killing. Unknown path → 404 with a fixed body (no path echo, no reflection surface); non-GET → 405. The bind happens in <code>main</code> <em>before</em> the banner, so a bad or taken <code>--admin</code> address fails startup with exit 1 — the same guardrail posture as Level 8's TLS config checks.</p>
+    <p>The admin server reuses the battle-tested the core networking part parser (<code>read_head</code> / <code>parse_request_head</code>) — a second hand-written parser is just a second bug surface — and <strong>nothing else</strong> from the proxy machinery. No routing, no middleware, no keep-alive, no pooling. One request per connection, <code>Connection: close</code>, done. A scraper hits it every ~15 s, so everything keep-alive would buy is rounding error, and everything it costs (drain-before-reuse discipline, poolability analysis) is complexity this endpoint exists to <em>observe</em>, not participate in.</p>
+    <p>It is not exempt from slowloris thinking, though: a <strong>5-second whole-exchange deadline</strong> (<code>ADMIN_TIMEOUT</code>) covers read plus write. A full <code>ConnLimiter</code> would be overkill for a localhost-default socket, but an unbounded read deadline would be the same mistake the security and TLS part spent a whole part killing. Unknown path → 404 with a fixed body (no path echo, no reflection surface); non-GET → 405. The bind happens in <code>main</code> <em>before</em> the banner, so a bad or taken <code>--admin</code> address fails startup with exit 1 — the same guardrail posture as the security and TLS part's TLS config checks.</p>
 
     <figure>
 <pre class="mermaid">
 flowchart TD
   A["Admin connection accepted"] --> D{"5s deadline wraps the whole exchange"}
-  D --> RH["read_head (reuse L1 parser)"]
+  D --> RH["read_head (reuse core networking parser)"]
   RH --> M{"method == GET?"}
   M -->|no| R405["405 Method Not Allowed"]
   M -->|yes| P{"path?"}
@@ -429,13 +429,13 @@ flowchart TD
     <p><code>/health</code> reports the <em>proxy's</em> own liveness with an upstream summary:</p>
     <pre><code>{"status":"ok","upstreams":{"api":{"healthy":2,"total":3}},"active_connections":7}</code></pre>
     <p>It degrades to <code>"status":"degraded"</code> when any upstream has zero healthy backends — but <strong>stays HTTP 200</strong>.</p>
-    <div class="callout warn"><strong>Why 200 and not 503?</strong> This endpoint answers "is the proxy alive?" — and it is; it just answered. Backend health is a <em>different</em> question, and Level 4's breaker already owns it. If <code>/health</code> returned 503 on a dead backend, a supervisor (systemd, Kubernetes) would restart Ferrum — throwing away every <em>healthy</em> upstream's connections and warm pools to punish the proxy for a failure it neither caused nor can fix. That makes the outage strictly worse. The 200-with-degraded-payload is the correct signal: the proxy is up, and here is the diagnostic detail for a human or a smarter alert to act on.</div>
-    <div class="callout"><strong>Level 12 note baked in.</strong> The admin task resolves the upstream list <em>per request</em> through the shared route handle, not by capturing a <code>Vec</code> at boot. Capturing at boot would make <code>/health</code> report a retired config forever after a hot reload — and worse, keep the old pools alive by holding a strong reference. The seam for Level 12's reload is recorded here rather than discovered later.</div>
+    <div class="callout warn"><strong>Why 200 and not 503?</strong> This endpoint answers "is the proxy alive?" — and it is; it just answered. Backend health is a <em>different</em> question, and the health checks part's breaker already owns it. If <code>/health</code> returned 503 on a dead backend, a supervisor (systemd, Kubernetes) would restart Ferrum — throwing away every <em>healthy</em> upstream's connections and warm pools to punish the proxy for a failure it neither caused nor can fix. That makes the outage strictly worse. The 200-with-degraded-payload is the correct signal: the proxy is up, and here is the diagnostic detail for a human or a smarter alert to act on.</div>
+    <div class="callout"><strong>The production features part note baked in.</strong> The admin task resolves the upstream list <em>per request</em> through the shared route handle, not by capturing a <code>Vec</code> at boot. Capturing at boot would make <code>/health</code> report a retired config forever after a hot reload — and worse, keep the old pools alive by holding a strong reference. The seam for the production features part's reload is recorded here rather than discovered later.</div>
   </section>
 
   <section id="code-map">
     <h2>Code Map</h2>
-    <p class="lead">What Level 10 added and changed, verified against <code>rproxy/src/</code>.</p>
+    <p class="lead">What the observability part added and changed, verified against <code>rproxy/src/</code>.</p>
     <table>
       <thead><tr><th>File</th><th>Status</th><th>Responsibility</th></tr></thead>
       <tbody>
@@ -482,7 +482,7 @@ flowchart TD
       </div>
     </div>
 
-    <div class="callout warn"><strong>Honest scope.</strong> Ferrum is a teaching build. The registry has a handful of series; Envoy has thousands and a config-driven stat prefix system. We have no distributed tracing, no stats sinks beyond the text endpoint, no log rotation (stdout/stderr is the supervisor's job — the twelve-factor position), and no dynamic label registration (labels are fixed at startup, the seam Level 12's hot reload will have to revisit). What Ferrum <em>does</em> have is the mechanism visible: you can read all of <code>metrics.rs</code> in one sitting and understand why every production proxy's histogram works the way it does. That legibility is the entire point.</div>
+    <div class="callout warn"><strong>Honest scope.</strong> Ferrum is a teaching build. The registry has a handful of series; Envoy has thousands and a config-driven stat prefix system. We have no distributed tracing, no stats sinks beyond the text endpoint, no log rotation (stdout/stderr is the supervisor's job — the twelve-factor position), and no dynamic label registration (labels are fixed at startup, the seam the production features part's hot reload will have to revisit). What Ferrum <em>does</em> have is the mechanism visible: you can read all of <code>metrics.rs</code> in one sitting and understand why every production proxy's histogram works the way it does. That legibility is the entire point.</div>
 
     <table>
       <thead><tr><th>Concern</th><th>Ferrum</th><th>nginx</th><th>HAProxy</th><th>Envoy</th></tr></thead>
@@ -497,8 +497,8 @@ flowchart TD
   </section>
 
   <section id="quiz">
-    <h2>Quiz</h2>
-    <p class="lead">The Level 10 questions, copied verbatim from <code>PROGRESS.md</code>. No answers here — Vessey answers them before Level 11.</p>
+    <h2>Questions</h2>
+    <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
     <div class="qa">
       <ol>
         <li><p class="q">The access log went from <code>key=value</code> prose to JSON. What concrete operation does the structured version enable that the prose version made painful, and what NEW attack surface did the format change open that <code>json_escape</code> closes? Describe what an attacker's request target would look like and what it would accomplish against a naive logger.</p></li>
@@ -511,10 +511,10 @@ flowchart TD
         <li><p class="q">Rejections increment BOTH <code>requests_total</code> and <code>rejected_total{by=...}</code>. Defend the double-count: what two different questions do the two series answer, and what would you lose folding them into one?</p></li>
         <li><p class="q">Why do <code>/metrics</code> and <code>/health</code> live on a separate listener instead of reserved paths on :8080? Give all three reasons from the design, and name which production proxies made the same choice.</p></li>
         <li><p class="q"><code>/health</code> returns HTTP 200 even when <code>"status":"degraded"</code>. Why is 503 the wrong status for "an upstream has zero healthy backends"? What component already owns backend health, and what would a supervisor restarting Ferrum on backend death actually accomplish?</p></li>
-        <li><p class="q">The <code>active_connections</code> gauge is maintained by a <code>Drop</code> guard rather than paired <code>conn_opened()</code>/<code>conn_closed()</code> calls. Name the failure mode this makes unrepresentable, the two prior levels that used the same pattern, and what a leaked gauge looks like on a dashboard a week later.</p></li>
-        <li><p class="q">A suppressed <code>debug!</code> costs one atomic load and a compare. Walk through what the macro does BEFORE calling <code>emit</code>, and explain why putting the level check inside <code>emit</code> instead would still allocate. Where else in this level does the same "do the work on the rare path" principle appear?</p></li>
+        <li><p class="q">The <code>active_connections</code> gauge is maintained by a <code>Drop</code> guard rather than paired <code>conn_opened()</code>/<code>conn_closed()</code> calls. Name the failure mode this makes unrepresentable, the two prior parts that used the same pattern, and what a leaked gauge looks like on a dashboard a week later.</p></li>
+        <li><p class="q">A suppressed <code>debug!</code> costs one atomic load and a compare. Walk through what the macro does BEFORE calling <code>emit</code>, and explain why putting the level check inside <code>emit</code> instead would still allocate. Where else in this part does the same "do the work on the rare path" principle appear?</p></li>
         <li><p class="q"><code>metrics.rs</code> says the fix for two threads bumping a counter losing an increment is NOT <code>Ordering::SeqCst</code>. What actually guarantees no lost increments under <code>Relaxed</code>, and what DOESN'T Relaxed guarantee here that a scrape can observe? Why is that acceptable for metrics?</p></li>
-        <li><p class="q">The registry's label slots are fixed at startup from declared upstreams. Which future level breaks that assumption, and where is the seam recorded? What would have to change in <code>Metrics</code> to survive it?</p></li>
+        <li><p class="q">The registry's label slots are fixed at startup from declared upstreams. Which future part breaks that assumption, and where is the seam recorded? What would have to change in <code>Metrics</code> to survive it?</p></li>
       </ol>
     </div>
   </section>
@@ -569,7 +569,7 @@ flowchart TD
       </div>
       <div class="card">
         <h4>RAII / <code>ConnGauge</code></h4>
-        <p>Resource Acquisition Is Initialization: the gauge increments on construction and decrements in <code>Drop</code>, so no exit path — clean, error, panic — can leak it. Same pattern as L8's limiter and L3's lease.</p>
+        <p>Resource Acquisition Is Initialization: the gauge increments on construction and decrements in <code>Drop</code>, so no exit path — clean, error, panic — can leak it. Same pattern as the security and TLS part's limiter and the load balancing part's lease.</p>
       </div>
       <div class="card">
         <h4>TTFB</h4>
@@ -593,8 +593,8 @@ flowchart TD
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 10: Observability &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Claims verified against <code>rproxy/src/metrics.rs</code>, <code>logging.rs</code>, <code>admin.rs</code>, <code>middleware/observe.rs</code>, <code>proxy.rs</code>, <code>main.rs</code> and PROGRESS.md. Where ours is crude next to production stacks, the page says so.</p>
+  <p>Ferrum KB &mdash; Observability</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

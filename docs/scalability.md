@@ -1,20 +1,19 @@
-# Level 14 — Scalability & High Availability (theory)
+# Scalability & High Availability (theory)
 
-**Date:** 2026-09-02 · **Course level:** 14 of 14 — the last one.
-Theory level like Level 9: no production code changes. The method is the
+Theory part like no production code changes. The method is the
 same: read the concepts through Ferrum's own code, verify every claim
 against the tree, and name what would actually break at N > 1.
 
 The KB's framing: one proxy instance, however fast, is a single point of
-failure with a ceiling. This level asks what changes when "the proxy"
+failure with a ceiling. This part asks what changes when "the proxy"
 becomes "the proxy *tier*" — and the answer, satisfyingly, is that every
-level of this course reappears wearing a bigger hat.
+part of this course reappears wearing a bigger hat.
 
 ---
 
 ## 1. Who balances the load balancers?
 
-Ferrum spent Levels 3–4 deciding which *backend* gets a request. At
+Ferrum spent load balancing and health checks deciding which *backend* gets a request. At
 cluster scale the same question recurses one layer up: which *proxy* gets
 the connection? The production answers, usually layered:
 
@@ -47,10 +46,10 @@ KB's design hierarchy — don't share; share approximately; share for real
 
 ### Ships to N instances unchanged (don't share)
 
-- **Route table / config** (`RwLock<Arc<RouteTable>>`, L12): identical
+- **Route table / config** (`RwLock<Arc<RouteTable>>`, production features): identical
   `ferrum.toml` pushed to every instance; SIGHUP is already the reload
   interface a config-push pipeline would use. The grown-up version is a
-  control plane streaming config (Envoy xDS) — and L12 unknowingly built
+  control plane streaming config (Envoy xDS) — and production features unknowingly built
   the data-plane half: validate wholesale, swap atomically, never die on
   bad input. A control plane is "someone else runs `reload()` for you,
   over gRPC."
@@ -61,7 +60,7 @@ KB's design hierarchy — don't share; share approximately; share for real
   yet just routes around a healthy server briefly. (The KB's "let each
   proxy learn" is exactly what falls out of having built health checking
   with zero shared state in the first place.)
-- **The connection pool** (L7), **metrics** (L10): per-instance by
+- **The connection pool** (performance), **metrics** (observability): per-instance by
   nature. Prometheus was designed for fleets — the scraper aggregates
   across instances; `ferrum_requests_total` summed over N proxies is the
   fleet number. The per-instance registry needs zero changes.
@@ -80,24 +79,24 @@ Verified by grepping the tree for process-local state (`static`,
   request — the approximate answer is usually the right trade, and the
   16-shard design generalizes: shards just move from mutexes to Redis
   keys.
-- **WAF reputation** (`waf.rs` `REPUTATION: OnceLock`, L13): strikes and
+- **WAF reputation** (`waf.rs` `REPUTATION: OnceLock`, the WAF): strikes and
   bans are per-instance, so an attacker spraying a 3-proxy fleet gets 3×
   the strikes-budget before every instance has banned them
   independently. Same shape as rate limiting (it IS a rate limiter for
   hostility); same remedies. Commercial WAFs share reputation across
   *customers*, not just instances — the network effect the KB calls the
   vendors' moat.
-- **The response cache** (`cache.rs`, L11): N independent caches mean N
+- **The response cache** (`cache.rs`, caching): N independent caches mean N
   misses per resource and N revalidations — wasteful but *correct*
   (each cache honors the same RFC 9111 rules; nothing leaks). The fleet
   fix is either "don't fix it" (hit rate at the CDN layer above makes
   the local cache a second-order optimization) or consistent-hash cache
-  keys across the tier so each resource has one home proxy — the L3
+  keys across the tier so each resource has one home proxy — the load balancing
   `chash` ring, third appearance.
 - **`active_connections`, request-id seeds, ban backoff clocks**: all
-  per-instance and all fine — the request-id scheme (L6) already
+  per-instance and all fine — the request-id scheme (middleware) already
   seeds per-process exactly so N instances don't collide in a shared
-  log. That decision was cluster-ready three levels before clusters.
+  log. That decision was cluster-ready three parts before clusters.
 
 ### Needs real coordination (share for real — rarely)
 
@@ -107,8 +106,8 @@ Verified by grepping the tree for process-local state (`static`,
   takes over), built on Raft/Paxos consensus. The honest engineering
   rule, per the KB: *use an existing store; implementing Raft is its own
   course.* Nothing in Ferrum needs this today — the nearest future need
-  is L8's cert files becoming ACME-renewed.
-- **Sessions**: the cluster answer to L3's `iphash` affinity is to make
+  is the security and TLS part's cert files becoming ACME-renewed.
+- **Sessions**: the cluster answer to the load balancing part's `iphash` affinity is to make
   affinity unnecessary — externalize session state (Redis) or carry it
   in the token (JWT), so ANY proxy and ANY backend can serve ANY user.
   Statelessness is what makes horizontal scaling linear; `iphash`
@@ -118,20 +117,20 @@ Verified by grepping the tree for process-local state (`static`,
 
 ## 3. High availability — what actually pages you
 
-- **The health-check asymmetry generalizes.** L4's "down after 3, up
+- **The health-check asymmetry generalizes.** the health checks part's "down after 3, up
   after 2" prevents flapping for backends; fleet membership uses the
   same asymmetry for proxies (an L4 tier health-checks its L7 fleet the
-  way `health.rs` probes backends — `/health` from L10 is exactly the
+  way `health.rs` probes backends — `/health` from observability is exactly the
   endpoint it would hit, and its "degraded ≠ dead" distinction is
   exactly what keeps a backend outage from cascading into the proxy
   tier's removal).
-- **Graceful everything becomes rolling deploys.** L12's drain +
+- **Graceful everything becomes rolling deploys.** the production features part's drain +
   `Connection: close` is the per-instance move; the fleet version is
   "remove from the L4 tier → drain → replace → re-add", orchestrated by
-  Kubernetes or equivalent. The KB already conceded this at L12:
+  Kubernetes or equivalent. The KB already conceded this at production features:
   in-process graceful restart lost to the platform's rolling deploy.
 - **Failure domains stack:** process (Tokio task panics are contained —
-  L12's worker-processes analysis), machine (VRRP/L4 tier reroutes),
+  The production features part's worker-processes analysis), machine (VRRP/L4 tier reroutes),
   site (anycast withdraws the BGP announcement). Each layer's failure is
   the next layer's health-check event.
 
@@ -142,34 +141,34 @@ Verified by grepping the tree for process-local state (`static`,
 In production, Ferrum-shaped proxies usually sit *behind* a CDN. Three
 consequences, each landing on a seam this course already built:
 
-1. **The "client IP" is a CDN node.** L5's trust rules (overwrite
+1. **The "client IP" is a CDN node.** the proxy headers part's trust rules (overwrite
    `X-Real-IP`, append to XFF, key limits on the socket peer) now need
    one refinement: a *published allowlist* of CDN ranges from which
-   `X-Forwarded-For` may be trusted — L8's `CidrList` is literally the
+   `X-Forwarded-For` may be trusted — the security and TLS part's `CidrList` is literally the
    machinery (`--allow-cidr` pointed at trust rather than admission).
 2. **The cache becomes layer two of two.** The CDN's 300 edge sites
-   absorb the hit rate; L11's cache catches what leaks through. `s-maxage`
-   vs `max-age` (L11 honored both) is exactly how origins speak to the
+   absorb the hit rate; the caching part's cache catches what leaks through. `s-maxage`
+   vs `max-age` (caching honored both) is exactly how origins speak to the
    two layers differently.
 3. **Origin pull is just another keep-alive client.** A CDN node
    multiplexing thousands of users over a few hot connections is the
-   ideal customer for L7's connection pools and L1's keep-alive loop.
+   ideal customer for the performance part's connection pools and the core networking part's keep-alive loop.
 
 ---
 
 ## 5. Where this leaves the course
 
-Every level reappears at cluster scale wearing a bigger hat:
+Every part reappears at cluster scale wearing a bigger hat:
 
 | Single instance (built) | Fleet (theory) |
 |---|---|
-| L3 consistent-hash ring over backends | Maglev hashing flows over proxies |
-| L4 breakers + probers | Fleet membership + L4-tier health checks |
-| L6/L13 per-IP buckets & strikes | Redis-replicated approximate global limits |
-| L10 `/health`, `/metrics` | The endpoints the tier and the scraper consume |
-| L11 cache | Layer two behind the CDN, or chash-partitioned |
-| L12 SIGHUP reload | Control plane (xDS); config push |
-| L12 drain | Rolling deploys |
+| Load balancing consistent-hash ring over backends | Maglev hashing flows over proxies |
+| Health checks breakers + probers | Fleet membership + L4-tier health checks |
+| middleware / the WAF per-IP buckets & strikes | Redis-replicated approximate global limits |
+| Observability `/health`, `/metrics` | The endpoints the tier and the scraper consume |
+| Caching cache | Layer two behind the CDN, or chash-partitioned |
+| Production features SIGHUP reload | Control plane (xDS); config push |
+| Production features drain | Rolling deploys |
 
 Distributed systems aren't a different subject; they're the same subject,
 multiplied. The vocabulary built here — consistent hashing, breakers,
@@ -177,5 +176,5 @@ drain, atomic config swap, anomaly scoring — is the vocabulary of the
 Envoy architecture docs, the Maglev paper, and the Pingora posts, readable
 now as a peer rather than a tourist.
 
-**Course complete: 14/14 levels.** 280 tests, ~13.4k lines, two
+**Course complete: 14/14 parts.** 286 tests, ~11k lines, two
 dependencies (regex, rustls) — everything else from scratch, on purpose.

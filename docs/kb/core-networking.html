@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 1: Core Networking</title>
+<title>Ferrum KB — Core Networking</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,16 +101,16 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 1 of 14 &middot; Core Networking</div>
+  <div class="eyebrow">Ferrum KB &middot; Core Networking</div>
   <h1>Core Networking<br/><span style="font-size:.6em;color:var(--muted)">The accept loop, HTTP/1.1 parsing, body framing &amp; the <code>Conn&lt;S&gt;</code> streaming engine</span></h1>
-  <p class="sub">The foundation everything else stands on. Before Ferrum can route, balance, cache, or defend, it has to turn a raw TCP byte stream into HTTP/1.1 messages it understands — and hand those messages to a backend without becoming a request-smuggling relay. This level builds the task-per-connection accept loop, the from-scratch parser, the four body-framing modes, the 16&nbsp;KB windowed streaming engine, and the smuggling defenses that make forwarding safe.</p>
+  <p class="sub">The foundation everything else stands on. Before Ferrum can route, balance, cache, or defend, it has to turn a raw TCP byte stream into HTTP/1.1 messages it understands — and hand those messages to a backend without becoming a request-smuggling relay. This part builds the task-per-connection accept loop, the from-scratch parser, the four body-framing modes, the 16&nbsp;KB windowed streaming engine, and the smuggling defenses that make forwarding safe.</p>
   <nav style="margin-top:18px;font-size:.9rem">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
     <span class="muted">Prev: (index)</span> &nbsp;&middot;&nbsp;
-    <a href="Level-02-Routing.html">Next: Level 2 — Routing &rarr;</a>
+    <a href="routing.html">Next: Routing &rarr;</a>
   </nav>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + revisers</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: http.rs, proxy.rs, main.rs</span>
     <span class="badge">Reading time: ~26 min</span>
   </div>
@@ -122,13 +122,13 @@
   <a href="#exec-summary">Executive Summary</a>
   <a href="#big-picture">The Big Picture</a>
   <h2>Core</h2>
-  <a href="#accept-loop">1 &middot; The Accept Loop</a>
-  <a href="#parsing">2 &middot; Parsing the Head</a>
-  <a href="#framing">3 &middot; Body Framing &amp; the BodyFraming Enum</a>
-  <a href="#streaming">4 &middot; 16&nbsp;KB Windowed Streaming</a>
-  <a href="#forwarding">5 &middot; Forwarding &amp; Keep-Alive</a>
-  <a href="#smuggling">6 &middot; Request-Smuggling Defenses</a>
-  <a href="#conn-generic">7 &middot; The Conn&lt;S&gt; Design</a>
+  <a href="#accept-loop">The Accept Loop</a>
+  <a href="#parsing">Parsing the Head</a>
+  <a href="#framing">Body Framing &amp; the BodyFraming Enum</a>
+  <a href="#streaming">16&nbsp;KB Windowed Streaming</a>
+  <a href="#forwarding">Forwarding &amp; Keep-Alive</a>
+  <a href="#smuggling">Request-Smuggling Defenses</a>
+  <a href="#conn-generic">The Conn&lt;S&gt; Design</a>
   <a href="#code-map">Code Map</a>
   <h2>Compare</h2>
   <a href="#industry">Industry: nginx / httpd / HAProxy / Envoy</a>
@@ -140,15 +140,15 @@
 <main>
   <section id="exec-summary">
     <h2>Executive Summary</h2>
-    <p class="lead">Level 1 is the part of Ferrum that talks to sockets and speaks HTTP/1.1 from first principles — no framework, no <code>hyper</code>, just <code>tokio</code> and the raw protocol.</p>
+    <p class="lead">The core networking part is the part of Ferrum that talks to sockets and speaks HTTP/1.1 from first principles — no framework, no <code>hyper</code>, just <code>tokio</code> and the raw protocol.</p>
     <p>The accept loop in <code>main.rs</code> pulls completed connections off the kernel backlog and hands each to its own Tokio task via <code>tokio::spawn</code>, so one slow client never blocks another. Inside a task, <code>proxy.rs</code> runs a per-connection loop (<code>handle_client</code> → <code>serve_one</code>) that serves requests sequentially with HTTP/1.1 keep-alive, opening one backend connection per request. <code>http.rs</code> is the pure-logic core: it finds where a message head ends (<code>find_head_end</code>), parses the request/status line and headers into owned structs, and — the security-critical decision — computes how the body is framed via the <code>BodyFraming</code> enum: <code>None</code>, a fixed <code>Length(n)</code>, <code>Chunked</code>, or <code>UntilClose</code>.</p>
     <p>Bodies never sit in memory whole. <code>Conn&lt;S&gt;</code> streams them through a 16&nbsp;KB window (<code>BUF_SIZE</code>), so a 2&nbsp;GB upload costs 16&nbsp;KB of RAM. The head is capped at 16&nbsp;KB (<code>MAX_HEAD_BYTES</code>) and must arrive within 30&nbsp;seconds (<code>HEAD_READ_TIMEOUT</code>), closing two classic denial-of-service holes. And because a proxy that disagrees with its backend about where a body ends becomes a request-smuggling weapon, the parser is deliberately strict: it rejects bare CR/LF in the head, duplicate <code>Content-Length</code> or <code>Transfer-Encoding</code> headers, the <code>Content-Length</code>&nbsp;+&nbsp;<code>Transfer-Encoding</code> combination, and non-numeric lengths.</p>
-    <p>The whole thing is built on <code>Conn&lt;S&gt;</code>, a buffered reader generic over any stream type <code>S</code> — a design seam that looks like over-engineering at Level 1 and pays off enormously at Level 8, when the exact same code path serves a TLS stream with zero changes. Everything later levels do — routing, load balancing, TLS, caching, the WAF — is layered on top of these primitives. This is a teaching build, not production; where it is cruder than nginx (one backend connection per request, owned-String parsing instead of zero-copy), the comparison section says so plainly.</p>
+    <p>The whole thing is built on <code>Conn&lt;S&gt;</code>, a buffered reader generic over any stream type <code>S</code> — a design seam that looks like over-engineering at the core networking part and pays off enormously at security and TLS, when the exact same code path serves a TLS stream with zero changes. Everything later parts do — routing, load balancing, TLS, caching, the WAF — is layered on top of these primitives. This is a teaching build, not production; where it is cruder than nginx (one backend connection per request, owned-String parsing instead of zero-copy), the comparison section says so plainly.</p>
   </section>
 
   <section id="big-picture">
     <h2>The Big Picture</h2>
-    <p>Level 1 <em>is</em> the pipeline — every other level inserts a stage into the path this level draws. Here is one request/response exchange, with the Level 1 stages highlighted. Notice the symmetry: the request leg and the response leg run the same <em>read-head &rarr; parse &rarr; frame &rarr; stream</em> shape.</p>
+    <p>The core networking part <em>is</em> the pipeline — every other part inserts a stage into the path this part draws. Here is one request/response exchange, with the core networking part stages highlighted. Notice the symmetry: the request leg and the response leg run the same <em>read-head &rarr; parse &rarr; frame &rarr; stream</em> shape.</p>
     <figure>
 <pre class="mermaid">
 flowchart TD
@@ -156,7 +156,7 @@ flowchart TD
   A --> RH["read_head: buffer until CRLFCRLF<br/>(Conn&lt;S&gt;, proxy.rs)"]:::l1
   RH --> P["parse_request_head (http.rs)<br/>method / target / version / headers"]:::l1
   P --> F["request_body_framing<br/>None / Length / Chunked"]:::l1
-  F --> R["route + forward<br/>(Level 2+)"]:::l2
+  F --> R["route + forward<br/>(routing+)"]:::l2
   R --> B(["Backend"])
   B --> RR["parse_response_head +<br/>response_body_framing"]:::l1
   RR --> S["copy_body_to: 16 KB windowed stream"]:::l1
@@ -164,9 +164,9 @@ flowchart TD
   classDef l1 fill:#cfe6ff,stroke:#1a8ae5,stroke-width:2px;
   classDef l2 fill:#e7e8ea,stroke:#7e848c,stroke-dasharray:4 3;
 </pre>
-<figcaption>One exchange. Blue = built in Level 1; dashed grey = the routing/forwarding stage Level 2 onward fills in. In Level 1 that grey box is a single hard-wired backend; from Level 2 it becomes a router.</figcaption>
+<figcaption>One exchange. Blue = built in the core networking part; dashed grey = the routing/forwarding stage the routing part onward fills in. In the core networking part that grey box is a single hard-wired backend; from the routing part it becomes a router.</figcaption>
     </figure>
-    <div class="callout analogy"><strong>Analogy:</strong> TCP is a mail slot that delivers a shredded letter one handful of confetti at a time, in no guaranteed handful size. Level 1 is the clerk who catches the confetti in a tray (<code>Conn</code>'s buffer), waits until a blank line proves the letter's header is complete, reads the header to learn how long the letter is, and only then starts copying the body onward — a page at a time, never holding the whole letter. The clerk also refuses letters with forged page-count markers (the smuggling defenses), because passing one along would let a forger sneak a second letter past the mailroom.</div>
+    <div class="callout analogy"><strong>Analogy:</strong> TCP is a mail slot that delivers a shredded letter one handful of confetti at a time, in no guaranteed handful size. The core networking part is the clerk who catches the confetti in a tray (<code>Conn</code>'s buffer), waits until a blank line proves the letter's header is complete, reads the header to learn how long the letter is, and only then starts copying the body onward — a page at a time, never holding the whole letter. The clerk also refuses letters with forged page-count markers (the smuggling defenses), because passing one along would let a forger sneak a second letter past the mailroom.</div>
   </section>
 
   <section id="accept-loop">
@@ -177,7 +177,7 @@ flowchart TD
       <p>In <code>main.rs</code>, after binding a <code>TcpListener</code>, the accept loop is deliberately tiny: <code>listener.accept()</code> yields a <code>(TcpStream, SocketAddr)</code>, and the very next thing we do is <code>tokio::spawn</code> a task that owns that stream and runs <code>proxy::handle_client</code>. The loop then immediately goes back to <code>accept()</code>. Nothing that could block — no parsing, no backend dial, no TLS handshake — happens on the loop's own thread.</p>
       <p><strong>The why:</strong> anything slow inside the accept loop delays <em>every</em> new client, because there is exactly one loop. A model where you parsed the request before spawning would mean one client trickling its header one byte a minute stalls the acceptance of all others — a one-attacker, whole-server denial of service that passes every functional test (a proxy serving one client at a time still "works"). Spawning first makes each connection's slowness that connection's own problem. Tokio multiplexes the thousands of resulting tasks across a small pool of OS threads, so "one task per connection" does not mean "one OS thread per connection."</p>
       <pre><code>loop {
-    // (Level 12 wraps this in tokio::select! against signals; Level 1's
+    // (production features wraps this in tokio::select! against signals; the core networking part's
     // core is just accept-then-spawn.)
     let (stream, peer) = listener.accept().await?;
     let _ = stream.set_nodelay(true);          // disable Nagle (see below)
@@ -186,12 +186,12 @@ flowchart TD
         proxy::handle_client(stream, &amp;routes, peer, /* ... */).await;
     });
 }</code></pre>
-      <div class="callout warn"><strong>What you're reading vs. what Level 1 wrote.</strong> Today's <code>main.rs</code> loop is wrapped in <code>tokio::select!</code> against SIGTERM/SIGINT/SIGHUP (Level 12), gated by CIDR and connection-limit checks (Level 8), and threads a metrics handle and cache through (Levels 10–11). Mentally strip all of that: Level 1's loop was <code>accept</code> &rarr; <code>set_nodelay</code> &rarr; <code>spawn(handle_client)</code>, nothing more. The <code>Err</code> arm — logging a transient <code>accept</code> error (e.g. <code>EMFILE</code> when out of file descriptors) and continuing rather than exiting — <em>is</em> Level 1, and it matters: a proxy that dies the first time it runs out of FDs is not a proxy.</div>
+      <div class="callout warn"><strong>What you're reading vs. what the core networking part wrote.</strong> Today's <code>main.rs</code> loop is wrapped in <code>tokio::select!</code> against SIGTERM/SIGINT/SIGHUP (production features), gated by CIDR and connection-limit checks (security and TLS), and threads a metrics handle and cache through (observability and caching). Mentally strip all of that: The core networking part's loop was <code>accept</code> &rarr; <code>set_nodelay</code> &rarr; <code>spawn(handle_client)</code>, nothing more. The <code>Err</code> arm — logging a transient <code>accept</code> error (e.g. <code>EMFILE</code> when out of file descriptors) and continuing rather than exiting — <em>is</em> Core networking, and it matters: a proxy that dies the first time it runs out of FDs is not a proxy.</div>
     </article>
     <article class="concept">
       <h3><code>TCP_NODELAY</code>: turning off Nagle's algorithm</h3>
       <p>Right after accept we call <code>set_nodelay(true)</code> on the socket. Nagle's algorithm coalesces small outbound writes, waiting a few milliseconds to see if more data arrives so it can send one larger packet. That is a win for chatty interactive protocols and a loss for a proxy: our serialized request/response heads are small, standalone writes that we want on the wire <em>now</em>. Proxies universally disable Nagle for this reason.</p>
-      <p><strong>The subtle relocation:</strong> in Level 1 this lived inside <code>handle_client</code>, which then held a concrete <code>TcpStream</code>. Level 8 made <code>handle_client</code> generic over the stream type (see §7), and <code>set_nodelay</code> is a <code>TcpStream</code>-inherent method the generic code no longer knows it has — so it moved up to the accept loop, applied to the raw socket <em>before</em> any TLS wrap. That is also the only place it can go, because once the TLS stream owns the <code>TcpStream</code>, the option (which lives on the file descriptor) is no longer reachable.</p>
+      <p><strong>The subtle relocation:</strong> in the core networking part this lived inside <code>handle_client</code>, which then held a concrete <code>TcpStream</code>. The security and TLS part made <code>handle_client</code> generic over the stream type (see §7), and <code>set_nodelay</code> is a <code>TcpStream</code>-inherent method the generic code no longer knows it has — so it moved up to the accept loop, applied to the raw socket <em>before</em> any TLS wrap. That is also the only place it can go, because once the TLS stream owns the <code>TcpStream</code>, the option (which lives on the file descriptor) is no longer reachable.</p>
     </article>
   </section>
 
@@ -216,7 +216,7 @@ flowchart TD
     pub headers: Vec&lt;(String, String)&gt;,
 }</code></pre>
       <p>The head must be valid UTF-8 (rejected otherwise rather than guessed at); the request line is split into exactly <code>METHOD SP target SP HTTP-version</code> — three parts, no more, no fewer; and each header line is split at the first <code>:</code> into a name and a trimmed value. The response side is symmetric: <code>parse_response_head</code> produces a <code>ResponseHead</code> with <code>version</code>, a <code>status</code> validated into the 100–599 range, a <code>reason</code>, and headers.</p>
-      <p><strong>Why owned Strings, not borrowed slices?</strong> Zero-copy parsing (headers that borrow from the read buffer) is faster and is exactly what Level 7 introduces. At Level 1 we deliberately pay the allocation cost to keep lifetimes out of the picture: the head struct outlives the buffer it came from, can be freely rewritten (Level 5 mutates headers in place), and the code stays legible. Naming that as a conscious trade — "correctness and clarity now, zero-copy later" — is the lesson, not an oversight.</p>
+      <p><strong>Why owned Strings, not borrowed slices?</strong> Zero-copy parsing (headers that borrow from the read buffer) is faster and is exactly what the performance part introduces. At the core networking part we deliberately pay the allocation cost to keep lifetimes out of the picture: the head struct outlives the buffer it came from, can be freely rewritten (proxy headers mutates headers in place), and the code stays legible. Naming that as a conscious trade — "correctness and clarity now, zero-copy later" — is the lesson, not an oversight.</p>
       <div class="callout"><strong>Case-insensitive header lookup.</strong> Header names are case-insensitive per RFC 9110, and clients genuinely send <code>host</code>, <code>Host</code>, and <code>HOST</code>. The <code>header()</code> helper compares with <code>eq_ignore_ascii_case</code>, so every downstream lookup (framing, keep-alive, routing) is spelling-agnostic without callers thinking about it.</div>
     </article>
   </section>
@@ -283,7 +283,7 @@ flowchart TD
     }
     Ok(())
 }</code></pre>
-      <p><strong>The why (and the security tie-in):</strong> unbounded buffering of unauthenticated input is how proxies get OOM-killed. A windowed copy makes per-connection memory flat regardless of payload size, and — the deeper payoff — it means there is <em>already a loop that sees every byte</em>. Level 8's body-size cap is therefore not new machinery: it is a running total and one comparison bolted onto this existing loop. Named mistake #1 at that level is "read the whole body, then check the size limit — by which point the damage is done." Level 1's window is what makes the correct, enforce-during-copy version cheap.</p>
+      <p><strong>The why (and the security tie-in):</strong> unbounded buffering of unauthenticated input is how proxies get OOM-killed. A windowed copy makes per-connection memory flat regardless of payload size, and — the deeper payoff — it means there is <em>already a loop that sees every byte</em>. The security and TLS part's body-size cap is therefore not new machinery: it is a running total and one comparison bolted onto this existing loop. Named mistake #1 at that part is "read the whole body, then check the size limit — by which point the damage is done." The core networking part's window is what makes the correct, enforce-during-copy version cheap.</p>
     </article>
     <article class="concept">
       <h3>Chunked relay: <code>copy_chunked</code></h3>
@@ -302,7 +302,7 @@ flowchart TD
     <article class="concept">
       <h3>The per-connection loop</h3>
       <p><code>handle_client</code> wraps the client stream in a <code>Conn</code> and loops, calling <code>serve_one</code> for each exchange. <code>serve_one</code> returns <code>Ok(true)</code> to keep the connection alive for another request, <code>Ok(false)</code> for a clean close, or an <code>Err</code> that logs and drops the connection. One connection's failure is that connection's problem — the accept loop and every other task are unaffected.</p>
-      <p>Within one exchange the shape is: read + parse the request head (under the slowloris deadline) &rarr; compute request framing &rarr; forward the head and stream the body to the backend &rarr; read + parse the response head &rarr; stream the response body back to the client &rarr; decide keep-alive. In Level 1 the backend was a single hard-wired address and a <em>new</em> TCP connection was opened per request; connection pooling to reuse backend sockets is Level 7.</p>
+      <p>Within one exchange the shape is: read + parse the request head (under the slowloris deadline) &rarr; compute request framing &rarr; forward the head and stream the body to the backend &rarr; read + parse the response head &rarr; stream the response body back to the client &rarr; decide keep-alive. In the core networking part the backend was a single hard-wired address and a <em>new</em> TCP connection was opened per request; connection pooling to reuse backend sockets is the performance part.</p>
     </article>
     <article class="concept">
       <h3>Keep-alive and pipelining</h3>
@@ -321,13 +321,13 @@ flowchart TD
           <tr><td><code>MAX_HEAD_BYTES</code></td><td>16&nbsp;KB</td><td>An unbounded head: <code>read_head</code> errors once the buffer crosses this cap, so an attacker can't stream an infinite header set to exhaust memory.</td></tr>
         </tbody>
       </table>
-      <p>(The 30&nbsp;s backend <em>response</em> timeout in today's code is a Level 7 tunable; Level 1's own head-and-connect deadlines are the two above.)</p>
+      <p>(The 30&nbsp;s backend <em>response</em> timeout in today's code is a the performance part tunable; the core networking part's own head-and-connect deadlines are the two above.)</p>
     </article>
   </section>
 
   <section id="smuggling">
     <h2>6 &middot; Request-Smuggling Defenses</h2>
-    <p class="lead">A proxy sits between a client and a backend. If the two disagree about where one request ends and the next begins, an attacker can smuggle a hidden request past one of them. Level 1's parser is strict precisely to make that disagreement impossible.</p>
+    <p class="lead">A proxy sits between a client and a backend. If the two disagree about where one request ends and the next begins, an attacker can smuggle a hidden request past one of them. The core networking part's parser is strict precisely to make that disagreement impossible.</p>
     <article class="concept">
       <h3>What smuggling is, in one sentence</h3>
       <p>HTTP request smuggling exploits a parsing discrepancy: the proxy thinks a request is <em>N</em> bytes long and the backend thinks it is <em>M</em>, so the leftover <em>M&minus;N</em> bytes the proxy forwards get interpreted by the backend as the <em>start of a new request</em> — one the attacker fully controls, injected in front of some other user's real request. The defenses below all close one avenue for that discrepancy.</p>
@@ -347,7 +347,7 @@ flowchart TD
 
   <section id="conn-generic">
     <h2>7 &middot; The <code>Conn&lt;S&gt;</code> Design</h2>
-    <p class="lead">The seam that looks like over-engineering at Level 1 and pays off at Level 8. One buffered-reader type, generic over any stream, so plaintext and TLS ride the exact same code path.</p>
+    <p class="lead">The seam that looks like over-engineering at the core networking part and pays off at the security and TLS part. One buffered-reader type, generic over any stream, so plaintext and TLS ride the exact same code path.</p>
     <article class="concept">
       <h3>What <code>Conn&lt;S&gt;</code> is</h3>
       <p><code>Conn&lt;S&gt;</code> is a buffered reader that owns the "bytes read but not yet consumed" problem. It holds the stream, a 16&nbsp;KB buffer, and a <code>filled</code> count marking how many buffered bytes are still valid, unconsumed data. Its methods — <code>read_head</code>, <code>copy_exact</code>, <code>copy_chunked</code>, <code>read_line</code>, <code>consume</code> — are all that reads and writes go through. Crucially, its bound is <code>S: AsyncRead + AsyncWrite + Unpin</code>: it works with <em>anything</em> that can be read and written asynchronously, not specifically a <code>TcpStream</code>.</p>
@@ -360,19 +360,19 @@ impl&lt;S: AsyncRead + AsyncWrite + Unpin&gt; Conn&lt;S&gt; { /* ... */ }</code>
     </article>
     <article class="concept">
       <h3>Why generic-over-stream is the whole point</h3>
-      <p>At Level 1 there is only one kind of stream — a plaintext <code>TcpStream</code> — so making <code>Conn</code> (and later <code>handle_client</code>/<code>serve_one</code>) generic over <code>S</code> buys nothing <em>yet</em>. It looks like premature abstraction. Then Level 8 terminates TLS, and the client stream becomes a <code>tokio_rustls::server::TlsStream&lt;TcpStream&gt;</code> — a completely different concrete type that nonetheless also implements <code>AsyncRead + AsyncWrite</code>. Because the entire proxy core was written against the trait bound and never against the concrete type, <strong>the same code serves both listeners with zero changes to the hot path.</strong> The plaintext branch passes a <code>TcpStream</code>; the TLS branch passes a <code>TlsStream</code>; the proxy engine cannot tell the difference and does not need to.</p>
+      <p>At the core networking part there is only one kind of stream — a plaintext <code>TcpStream</code> — so making <code>Conn</code> (and later <code>handle_client</code>/<code>serve_one</code>) generic over <code>S</code> buys nothing <em>yet</em>. It looks like premature abstraction. Then the security and TLS part terminates TLS, and the client stream becomes a <code>tokio_rustls::server::TlsStream&lt;TcpStream&gt;</code> — a completely different concrete type that nonetheless also implements <code>AsyncRead + AsyncWrite</code>. Because the entire proxy core was written against the trait bound and never against the concrete type, <strong>the same code serves both listeners with zero changes to the hot path.</strong> The plaintext branch passes a <code>TcpStream</code>; the TLS branch passes a <code>TlsStream</code>; the proxy engine cannot tell the difference and does not need to.</p>
       <p><strong>Generics, not an enum.</strong> The alternative — <code>enum Stream { Plain(TcpStream), Tls(TlsStream) }</code> — would cost a <code>match</code> on every single read and write, in the hottest loop in the program. Monomorphizing over <code>S</code> compiles two specialized copies into the binary instead: a little more code size, no per-operation branch. For a proxy, that is the right trade, and it is a clean illustration of Rust's static dispatch versus dynamic dispatch decision.</p>
-      <div class="callout analogy"><strong>Analogy:</strong> <code>Conn&lt;S&gt;</code> is a universal power tool that accepts any standard drill bit. At Level 1 you only own one bit (plaintext TCP), so the interchangeable chuck seems pointless. At Level 8 you get a second bit (TLS) — and because you bought the tool with the standard chuck, it just clicks in. The foresight cost nothing at purchase and saved a whole second tool later.</div>
+      <div class="callout analogy"><strong>Analogy:</strong> <code>Conn&lt;S&gt;</code> is a universal power tool that accepts any standard drill bit. At the core networking part you only own one bit (plaintext TCP), so the interchangeable chuck seems pointless. At the security and TLS part you get a second bit (TLS) — and because you bought the tool with the standard chuck, it just clicks in. The foresight cost nothing at purchase and saved a whole second tool later.</div>
     </article>
   </section>
 
   <section id="code-map">
     <h2>Code Map</h2>
-    <p>Everything Level 1 built. Verified against <code>rproxy/src/</code>. Later-level additions to these same files are noted where they'd otherwise mislead.</p>
+    <p>Everything the core networking part built. Verified against <code>rproxy/src/</code>. Later additions to these same files are noted where they'd otherwise mislead.</p>
     <table>
       <thead><tr><th>File / item</th><th>Responsibility</th></tr></thead>
       <tbody>
-        <tr><td><code>http.rs</code></td><td>The pure-logic parsing + framing core — no I/O. The file this level's protocol brain lives in.</td></tr>
+        <tr><td><code>http.rs</code></td><td>The pure-logic parsing + framing core — no I/O. The file this part's protocol brain lives in.</td></tr>
         <tr><td><code>find_head_end</code></td><td>Locate the byte just past the first <code>\r\n\r\n</code>; <code>None</code> = need more bytes.</td></tr>
         <tr><td><code>parse_request_head</code> / <code>parse_response_head</code></td><td>Head bytes &rarr; owned <code>RequestHead</code> / <code>ResponseHead</code> structs (strict UTF-8, strict request/status line).</td></tr>
         <tr><td><code>split_head_lines</code></td><td>Strict CRLF line splitting; rejects bare CR/LF (the anti-smuggling core).</td></tr>
@@ -393,10 +393,10 @@ impl&lt;S: AsyncRead + AsyncWrite + Unpin&gt; Conn&lt;S&gt; { /* ... */ }</code>
         <tr><td><code>strip_hop_by_hop</code> + <code>HOP_BY_HOP</code></td><td>Remove connection-scoped headers before forwarding.</td></tr>
         <tr><td><code>respond_error</code></td><td>Proxy-generated 400/408/502/504 responses with <code>Connection: close</code>.</td></tr>
         <tr><td><code>main.rs</code></td><td>Bind the listener, the accept loop, <code>tokio::spawn</code> per connection, <code>set_nodelay</code>.</td></tr>
-        <tr><td><code>Cargo.toml</code></td><td>Level 1's only dependency: <code>tokio</code> (<code>regex</code> arrives at Level 2, <code>rustls</code> at Level 8).</td></tr>
+        <tr><td><code>Cargo.toml</code></td><td>The core networking part's only dependency: <code>tokio</code> (<code>regex</code> arrives at routing, <code>rustls</code> at security and TLS).</td></tr>
       </tbody>
     </table>
-    <div class="callout warn"><strong>Verification note — what's grown since.</strong> Today's <code>proxy.rs</code> is much larger than Level 1's: the <code>copy_body_limited</code> / <code>BodyCopy::TooLarge</code> cap machinery is Level 8; <code>drain_body</code> and <code>is_poolable</code> are Levels 6–7; <code>TeeWriter</code>, <code>serve_cached</code>, and the cache plumbing are Level 11; the retry loop, leases, and <code>mark_failure</code>/<code>mark_success</code> are Levels 3–4; the middleware/rewrite/metrics calls are Levels 5–6/10. Level 1's <code>serve_one</code> was the straight-line read-parse-forward-relay path without any of those. Similarly <code>set_header</code>'s CRLF-injection <code>debug_assert</code> and the <code>MAX_RETRIES</code>/<code>REJECT_DRAIN_CAP</code> constants are later additions. This map lists what Level 1 authored; the wrapping is honestly attributed to its level.</div>
+    <div class="callout warn"><strong>Verification note — what's grown since.</strong> Today's <code>proxy.rs</code> is much larger than the core networking part's: the <code>copy_body_limited</code> / <code>BodyCopy::TooLarge</code> cap machinery is the security and TLS part; <code>drain_body</code> and <code>is_poolable</code> are middleware and performance; <code>TeeWriter</code>, <code>serve_cached</code>, and the cache plumbing are the caching part; the retry loop, leases, and <code>mark_failure</code>/<code>mark_success</code> are load balancing and health checks; the middleware/rewrite/metrics calls are proxy headers and middleware/10. The core networking part's <code>serve_one</code> was the straight-line read-parse-forward-relay path without any of those. Similarly <code>set_header</code>'s CRLF-injection <code>debug_assert</code> and the <code>MAX_RETRIES</code>/<code>REJECT_DRAIN_CAP</code> constants are later additions. This map lists what the core networking part authored; the wrapping is honestly attributed to its part.</div>
   </section>
 
   <section id="industry">
@@ -407,7 +407,7 @@ impl&lt;S: AsyncRead + AsyncWrite + Unpin&gt; Conn&lt;S&gt; { /* ... */ }</code>
         <span class="tag tech">nginx</span>
         <h4>Event loop + arena parser</h4>
         <p><strong>Mechanism:</strong> a fixed set of worker processes, each running an <code>epoll</code>/<code>kqueue</code> event loop over many connections — an explicit state machine, not one task per connection. Its HTTP parser is a hand-written, zero-copy state machine over per-connection buffers, and it is famously strict about framing.</p>
-        <p><strong>vs. ours:</strong> Ferrum's task-per-connection on Tokio is far simpler to <em>read</em> — the control flow is linear <code>async</code> code — but nginx's explicit event loop and buffer-arena parser are more memory-frugal and faster. Ours allocates owned Strings per head (Level 7 fixes that); nginx never does.</p>
+        <p><strong>vs. ours:</strong> Ferrum's task-per-connection on Tokio is far simpler to <em>read</em> — the control flow is linear <code>async</code> code — but nginx's explicit event loop and buffer-arena parser are more memory-frugal and faster. Ours allocates owned Strings per head (performance fixes that); nginx never does.</p>
       </div>
       <div class="card">
         <span class="tag tech">Apache httpd</span>
@@ -419,32 +419,31 @@ impl&lt;S: AsyncRead + AsyncWrite + Unpin&gt; Conn&lt;S&gt; { /* ... */ }</code>
         <span class="tag tech">HAProxy</span>
         <h4>Single-threaded event loops</h4>
         <p><strong>Mechanism:</strong> a small number of threads, each a tight event loop, with a meticulous internal HTTP state machine (HTX) and a well-earned reputation for strict, security-conscious message parsing and anti-smuggling behavior.</p>
-        <p><strong>vs. ours:</strong> HAProxy is the gold standard for exactly the framing strictness Level 1 aspires to — dup-header and CL+TE rejection are table stakes there. Ours implements the same <em>rules</em> (bare-CRLF, dup CL/TE, CL+TE) but as a teaching-scale hand-rolled parser, not HAProxy's battle-tested HTX engine.</p>
+        <p><strong>vs. ours:</strong> HAProxy is the gold standard for exactly the framing strictness the core networking part aspires to — dup-header and CL+TE rejection are table stakes there. Ours implements the same <em>rules</em> (bare-CRLF, dup CL/TE, CL+TE) but as a teaching-scale hand-rolled parser, not HAProxy's battle-tested HTX engine.</p>
       </div>
       <div class="card">
         <span class="tag tech">Envoy</span>
         <h4>Threaded, codec-based</h4>
         <p><strong>Mechanism:</strong> C++ worker threads over <code>libevent</code>, with pluggable HTTP codecs (its own HTTP/1 codec, nghttp2 for HTTP/2). Framing and header validation are handled by the codec layer, with configurable strictness.</p>
-        <p><strong>vs. ours:</strong> Envoy abstracts HTTP/1 vs HTTP/2 behind a codec interface; Ferrum is HTTP/1.1-only and hand-parses it. Envoy's codec is production-grade and multi-protocol; Level 1 is a single-protocol teaching parser — but the <em>concerns</em> (where does the head end, how is the body framed, is this smuggling) are identical.</p>
+        <p><strong>vs. ours:</strong> Envoy abstracts HTTP/1 vs HTTP/2 behind a codec interface; Ferrum is HTTP/1.1-only and hand-parses it. Envoy's codec is production-grade and multi-protocol; the core networking part is a single-protocol teaching parser — but the <em>concerns</em> (where does the head end, how is the body framed, is this smuggling) are identical.</p>
       </div>
     </div>
     <table>
       <thead><tr><th>Proxy</th><th>Concurrency model</th><th>HTTP/1 parser</th><th>Body memory</th></tr></thead>
       <tbody>
-        <tr><td><strong>Ferrum (ours)</strong></td><td>task-per-connection on Tokio</td><td>hand-rolled, owned-String (zero-copy at L7)</td><td>16&nbsp;KB window, streamed</td></tr>
+        <tr><td><strong>Ferrum (ours)</strong></td><td>task-per-connection on Tokio</td><td>hand-rolled, owned-String (zero-copy at performance)</td><td>16&nbsp;KB window, streamed</td></tr>
         <tr><td>nginx</td><td>worker processes + event loop</td><td>hand-rolled zero-copy state machine</td><td>buffered/streamed, arena-managed</td></tr>
         <tr><td>Apache httpd</td><td>MPM: prefork / worker / event</td><td>bucket-brigade filters</td><td>brigade-buffered</td></tr>
         <tr><td>HAProxy</td><td>few threads, event loops</td><td>HTX state machine (very strict)</td><td>streamed via buffers</td></tr>
         <tr><td>Envoy</td><td>worker threads + libevent</td><td>pluggable codec (HTTP/1, HTTP/2)</td><td>buffered/streamed, watermark-controlled</td></tr>
       </tbody>
     </table>
-    <div class="callout"><strong>The honest bottom line:</strong> Ferrum's concurrency model (spawn a task per connection, let the runtime multiplex) is the <em>most readable</em> of the bunch and genuinely scales fine for a teaching build — Tokio is doing the hard multiplexing nginx and httpd hand-code. Where Ferrum is deliberately crude is the parser (owned Strings, HTTP/1.1 only) and the backend leg (a fresh connection per request until Level 7). What it gets <em>right</em>, and what actually matters, is the framing strictness: the bare-CRLF, dup-header, and CL+TE defenses put it in the same anti-smuggling camp as HAProxy, which is the correct company to keep for the one decision a proxy cannot afford to get wrong.</div>
+    <div class="callout"><strong>The honest bottom line:</strong> Ferrum's concurrency model (spawn a task per connection, let the runtime multiplex) is the <em>most readable</em> of the bunch and genuinely scales fine for a teaching build — Tokio is doing the hard multiplexing nginx and httpd hand-code. Where Ferrum is deliberately crude is the parser (owned Strings, HTTP/1.1 only) and the backend leg (a fresh connection per request until performance). What it gets <em>right</em>, and what actually matters, is the framing strictness: the bare-CRLF, dup-header, and CL+TE defenses put it in the same anti-smuggling camp as HAProxy, which is the correct company to keep for the one decision a proxy cannot afford to get wrong.</div>
   </section>
 
   <section id="quiz">
     <h2>Self-Check Questions</h2>
-    <div class="callout warn"><strong>Quiz pending — Levels 1–2 predate the per-level quiz convention.</strong> PROGRESS.md records a checkbox "<em>Level 1 quiz — Vessey to answer before Level 2</em>" but, unlike Levels 3–14, contains no written questions for this level (the note says "questions in session notes / ask Claude"). The eight questions below are <strong>KB-authored self-checks</strong>, not copied from PROGRESS.md — they exist so the page has a working revision section. Answers are intentionally omitted; work them out from the sections above (and from <code>http.rs</code> / <code>proxy.rs</code> / <code>main.rs</code>).</div>
-    <ol>
+        <ol>
       <li class="qa"><p class="q">The accept loop does almost nothing before <code>tokio::spawn</code>-ing each connection into its own task. Describe the specific denial-of-service that would be possible if, instead, the loop parsed the request head <em>before</em> spawning — and explain why that DoS would pass a naive functional test suite.</p></li>
       <li class="qa"><p class="q"><code>find_head_end</code> returns <code>Option&lt;usize&gt;</code>, and <code>None</code> is explicitly <em>not</em> an error. Given that TCP doesn't respect message boundaries, walk through what <code>read_head</code> does on <code>None</code>, and what three different things a single <code>read()</code> might contain relative to one request.</p></li>
       <li class="qa"><p class="q">Name the four <code>BodyFraming</code> variants. Which one is legal only for responses and never for requests, and what is the concrete reason a request can never use it?</p></li>
@@ -452,7 +451,7 @@ impl&lt;S: AsyncRead + AsyncWrite + Unpin&gt; Conn&lt;S&gt; { /* ... */ }</code>
       <li class="qa"><p class="q">Ferrum rejects four things at parse time: bare CR/LF in the head, duplicate <code>Content-Length</code>, duplicate <code>Transfer-Encoding</code>, and CL+TE together. Pick <em>any two</em> and explain the exact proxy/backend disagreement each one would otherwise enable — i.e. how it becomes a smuggling primitive.</p></li>
       <li class="qa"><p class="q">Why does the parser refuse to use <code>str::lines()</code> and instead split strictly on <code>\r\n</code> while rejecting any leftover lone <code>\r</code> or <code>\n</code>? Give the concrete header string that <code>str::lines()</code> would mis-handle.</p></li>
       <li class="qa"><p class="q">Two pipelined requests arrive in one TCP segment: <code>POST&nbsp;/ ...\r\n\r\nhelloGET&nbsp;/next&nbsp;HTTP/1.1\r\n\r\n</code>. Trace how <code>copy_exact</code> (with <code>Length(5)</code>) and <code>consume</code> leave the buffer so that the next <code>read_head</code> cleanly parses the <code>GET /next</code> — no pipelining-specific code required.</p></li>
-      <li class="qa"><p class="q"><code>Conn&lt;S&gt;</code> is generic over <code>S: AsyncRead + AsyncWrite + Unpin</code> rather than concrete over <code>TcpStream</code>. This buys nothing at Level 1. What exactly does it enable at Level 8, and why is generics-with-monomorphization the right choice here over an <code>enum Stream { Plain, Tls }</code>?</p></li>
+      <li class="qa"><p class="q"><code>Conn&lt;S&gt;</code> is generic over <code>S: AsyncRead + AsyncWrite + Unpin</code> rather than concrete over <code>TcpStream</code>. This buys nothing at the core networking part. What exactly does it enable at security and TLS, and why is generics-with-monomorphization the right choice here over an <code>enum Stream { Plain, Tls }</code>?</p></li>
     </ol>
   </section>
 
@@ -509,8 +508,8 @@ impl&lt;S: AsyncRead + AsyncWrite + Unpin&gt; Conn&lt;S&gt; { /* ... */ }</code>
 </div>
 
 <footer>
-  <p>Ferrum Knowledge Base &mdash; Level 1: Core Networking &bull; Built 2026-09-02</p>
-  <p class="muted">A from-scratch Rust reverse-proxy course. Grounded in <code>rproxy/src/http.rs</code>, <code>proxy.rs</code>, <code>main.rs</code> and PROGRESS.md; industry comparisons are the author's own and qualified where uncertain.</p>
+  <p>Ferrum Knowledge Base &mdash; Core Networking</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 13: Basic WAF</title>
+<title>Ferrum KB — Basic WAF</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,19 +101,19 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 13 of 14 &middot; Basic WAF</div>
+  <div class="eyebrow">Ferrum KB &middot; Basic WAF</div>
   <h1>Basic WAF<br/><span style="font-size:.6em;color:var(--muted)">the reverse proxy grows an immune system</span></h1>
-  <p class="sub">The KB's one-liner <em>is</em> the architecture: "you already built the platform — the WAF is middleware with opinions." Ferrum gains a normalizer that decodes evasion games before judging, ~16 scored signature rules over four request surfaces, CRS-style anomaly scoring instead of hair-triggers, and an IP-reputation layer that is the Level 4 circuit breaker pointed inward at hostile clients. Honest about what a signature WAF can and cannot promise.</p>
+  <p class="sub">The KB's one-liner <em>is</em> the architecture: "you already built the platform — the WAF is middleware with opinions." Ferrum gains a normalizer that decodes evasion games before judging, ~16 scored signature rules over four request surfaces, CRS-style anomaly scoring instead of hair-triggers, and an IP-reputation layer that is the health checks part circuit breaker pointed inward at hostile clients. Honest about what a signature WAF can and cannot promise.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + the curious</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: head-only signature WAF, memory-only reputation</span>
     <span class="badge">Key file: waf.rs</span>
     <span class="badge">Reading time: ~24 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-12-Production-Features.html">&larr; Level 12: Production Features</a> &nbsp;&middot;&nbsp;
-    <a href="Level-14-Scalability.html">Level 14: Scalability &rarr;</a>
+    <a href="production-features.html">&larr; Production Features</a> &nbsp;&middot;&nbsp;
+    <a href="scalability.html">Scalability &rarr;</a>
   </p>
 </header>
 
@@ -134,41 +134,41 @@
   <h2>Compare</h2>
   <a href="#industry">How Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
 <main>
   <section id="exec-summary">
     <h2>Executive Summary</h2>
-    <p class="lead">Level 13 gives Ferrum a <strong>Web Application Firewall</strong> — but not as a new subsystem bolted on the side. A WAF is a reverse proxy that grew an immune system, and because Level 6 already built the middleware chain, the WAF is just <em>middleware with opinions</em>: <code>impl Middleware for Waf</code> in <code>waf.rs</code>, slotted into the fixed chain.</p>
+    <p class="lead">The WAF part gives Ferrum a <strong>Web Application Firewall</strong> — but not as a new subsystem bolted on the side. A WAF is a reverse proxy that grew an immune system, and because the middleware part already built the middleware chain, the WAF is just <em>middleware with opinions</em>: <code>impl Middleware for Waf</code> in <code>waf.rs</code>, slotted into the fixed chain.</p>
     <p>The lesson, per the KB, is that <strong>normalization is 80% of WAF quality</strong>. Evasion is mostly encoding games, so <code>normalize()</code> percent-decodes up to twice (a second pass that changes anything <em>is</em> double-encoding — flagged and scored, because legitimate clients single-encode), targeted-entity-decodes the handful of forms attackers use to smuggle angle brackets and quotes, lowercases, and collapses whitespace runs so one <code>union select</code> pattern matches every spacing. Broken escapes stay literal — a WAF must never 500 on hostile input. <code>canonicalize_path()</code> resolves <code>.</code>/<code>..</code> and flags any <em>attempt</em> to climb above root, even when the resolved path lands innocently: we cannot know how the backend resolves paths, so the attempt is the conviction-worthy fact.</p>
-    <p>On top sits detection: ~16 rules in a <code>const</code> array — <strong>data, not code</strong> — scanned linearly over four normalized surfaces (canonicalized path, query string, User-Agent, Referer). Following the ModSecurity CRS model, each hit adds points and conviction happens only at a threshold (default 10). A lone quote is 2 points (O'Brien buys coffee too); <code>union</code>+<code>select</code> co-occurring is 10, because that conjunction has no benign URL reading. Benign lookalikes are first-class tests. A <strong>reputation</strong> layer turns convictions into strikes and repeat offenders into temporary bans with doubling backoff — the Level 4 breaker's philosophy pointed inward at clients. Every WAF ships watching first: <code>;waf=detect</code> logs and forwards; <code>;waf=block</code> returns a generic 403. Rule names are log-only in both modes — a response that names the rule that fired is a payload-tuning oracle. 280 unit tests (261 kept green, +19), live verification all green.</p>
+    <p>On top sits detection: ~16 rules in a <code>const</code> array — <strong>data, not code</strong> — scanned linearly over four normalized surfaces (canonicalized path, query string, User-Agent, Referer). Following the ModSecurity CRS model, each hit adds points and conviction happens only at a threshold (default 10). A lone quote is 2 points (O'Brien buys coffee too); <code>union</code>+<code>select</code> co-occurring is 10, because that conjunction has no benign URL reading. Benign lookalikes are first-class tests. A <strong>reputation</strong> layer turns convictions into strikes and repeat offenders into temporary bans with doubling backoff — the health checks part breaker's philosophy pointed inward at clients. Every WAF ships watching first: <code>;waf=detect</code> logs and forwards; <code>;waf=block</code> returns a generic 403. Rule names are log-only in both modes — a response that names the rule that fired is a payload-tuning oracle. 280 unit tests (261 kept green, +19), live verification all green.</p>
   </section>
 
   <section id="big-picture">
     <h2>The Big Picture</h2>
     <p class="lead">Where the WAF sits: after request-id, before ratelimit and auth. Hostility is refused before it can consume a rate token or trigger a credential comparison.</p>
-    <p>Chain order is fixed in code — never config — inside <code>MiddlewareConfig::build</code>, the invariant Level 6 established. The WAF is deliberately <strong>early</strong>: <strong>after</strong> request-id (so a blocked request still carries an id and an access-log line on the way out — the onion unwinds correctly) but <strong>before</strong> ratelimit and auth (a detected attack should never spend a rate token or reach a password comparison, and <code>rejected_by:"waf"</code> must attribute correctly). The ban check runs first of all, before any inspection: a banned IP is refused for roughly one hash and one short lock — no normalization, no rule scan. Cheap refusal of known offenders is most of what reputation buys.</p>
+    <p>Chain order is fixed in code — never config — inside <code>MiddlewareConfig::build</code>, the invariant the middleware part established. The WAF is deliberately <strong>early</strong>: <strong>after</strong> request-id (so a blocked request still carries an id and an access-log line on the way out — the onion unwinds correctly) but <strong>before</strong> ratelimit and auth (a detected attack should never spend a rate token or reach a password comparison, and <code>rejected_by:"waf"</code> must attribute correctly). The ban check runs first of all, before any inspection: a banned IP is refused for roughly one hash and one short lock — no normalization, no rule scan. Cheap refusal of known offenders is most of what reputation buys.</p>
     <figure>
 <pre class="mermaid">
 flowchart TD
-  C["Client request"] --> ACC["Accept + parse head (L1)"]
-  ACC --> ROUTE["Route match (L2)"]
+  C["Client request"] --> ACC["Accept + parse head (core networking)"]
+  ACC --> ROUTE["Route match (routing)"]
   ROUTE --> LOG["log (access log)"]
   LOG --> RID["request-id"]
-  RID --> WAF{"WAF (L13 — THIS LEVEL)"}
+  RID --> WAF{"WAF (the WAF — THIS PART)"}
   WAF -->|"banned IP"| B403["403 — refused uninspected<br/>(one hash + one lock)"]
   WAF -->|"score &ge; threshold, block"| C403["403 generic body<br/>+ strike, maybe ban"]
   WAF -->|"score &lt; threshold, or detect"| RL["ratelimit"]
   RL --> AUTH["auth"]
   AUTH --> AZ["authz"]
-  AZ --> BE["Balancer + backend (L3/L4)"]
+  AZ --> BE["Balancer + backend (load balancing / health checks)"]
   B403 --> OUT["Response (still id'd + logged)"]
   C403 --> OUT
   BE --> OUT
 </pre>
-    <figcaption>The request path with the WAF stage highlighted. Two refusal branches (banned, convicted) short-circuit before a backend socket is ever touched — the L6 rejection invariant. A clean or detect-mode request flows on to ratelimit/auth/authz.</figcaption>
+    <figcaption>The request path with the WAF stage highlighted. Two refusal branches (banned, convicted) short-circuit before a backend socket is ever touched — the middleware rejection invariant. A clean or detect-mode request flows on to ratelimit/auth/authz.</figcaption>
     </figure>
     <div class="callout analogy"><strong>Analogy:</strong> the WAF is a bouncer at the door who has read the guest list of known troublemakers (reputation) and also watches how you <em>talk</em> as you walk up. Someone already banned is turned away at a glance — no pat-down needed. Everyone else gets listened to: one muttered curse word is nothing, but "I'm going to <em>union</em> the vault and <em>select</em> the cash" trips the meter. He writes down exactly what you said in his logbook (the error log) but tells you only "not tonight" (a generic 403) — never which words gave you away, because that would just teach you to rephrase.</div>
   </section>
@@ -197,13 +197,13 @@ flowchart TD
 
     <details>
       <summary>Worked example: <code>%252e%252e%2fetc/passwd</code> through both passes</summary>
-      <p>Pass one decodes <code>%25</code>→<code>%</code> and <code>%2f</code>→<code>/</code>, giving <code>%2e%2e/etc/passwd</code>. Pass two decodes the surviving <code>%2e</code>→<code>.</code>, giving <code>../etc/passwd</code> — and because pass two changed the string, <code>double_encoded</code> is raised (<strong>+4</strong>). Then canonicalization sees the <code>..</code> and, since it pops above root, raises the climb flag (<strong>+8</strong>), and the literal <code>../</code> also matches <code>traversal:dotdot</code> (<strong>+8</strong>) plus <code>/etc/passwd</code> matches the sensitive-file rule (<strong>+8</strong>). The evasion receipts alone (4) plus the climb (8) already clear nothing on their own — but stacked with the traversal grammar the request is far over threshold. This is quiz question 1.</p>
+      <p>Pass one decodes <code>%25</code>→<code>%</code> and <code>%2f</code>→<code>/</code>, giving <code>%2e%2e/etc/passwd</code>. Pass two decodes the surviving <code>%2e</code>→<code>.</code>, giving <code>../etc/passwd</code> — and because pass two changed the string, <code>double_encoded</code> is raised (<strong>+4</strong>). Then canonicalization sees the <code>..</code> and, since it pops above root, raises the climb flag (<strong>+8</strong>), and the literal <code>../</code> also matches <code>traversal:dotdot</code> (<strong>+8</strong>) plus <code>/etc/passwd</code> matches the sensitive-file rule (<strong>+8</strong>). The evasion receipts alone (4) plus the climb (8) already clear nothing on their own — but stacked with the traversal grammar the request is far over threshold. This is question 1.</p>
     </details>
   </section>
 
   <section id="canonicalize">
     <h2>Canonicalize &amp; the Climb Flag</h2>
-    <p class="lead">The Level 2 normalization lesson, weaponized: canonicalize first, judge the result — but here the <em>attempt</em> to climb above root is also recorded, because a path that resolves innocently can still have probed how far up it could walk.</p>
+    <p class="lead">The routing part normalization lesson, weaponized: canonicalize first, judge the result — but here the <em>attempt</em> to climb above root is also recorded, because a path that resolves innocently can still have probed how far up it could walk.</p>
     <p><code>canonicalize_path(path)</code> walks the segments of an already-percent-decoded path, keeping a stack. Empty segments and <code>.</code> are dropped; <code>..</code> pops the stack; anything else is pushed. If a <code>..</code> ever tries to pop an <em>empty</em> stack, that is an attempt to climb above the root, and the boolean <code>climbed</code> is set — <strong>even if later segments descend again and the final path looks harmless</strong>.</p>
 
     <table>
@@ -216,7 +216,7 @@ flowchart TD
       </tbody>
     </table>
 
-    <div class="callout"><strong>Why convict the attempt when the result is innocent?</strong> Ferrum cannot know how the <em>backend</em> resolves paths. A framework, a static-file server, and a CGI script all disagree on what <code>/a/../../b</code> means; some collapse it to <code>/b</code>, others follow symlinks or resolve against a different root and escape the document tree. The one thing we <em>can</em> observe is that the client wrote a segment sequence that tries to walk above the root. The conservative choice — convict the attempt, worth <code>CLIMB_POINTS = 8</code> — is correct precisely because the unknown (backend resolution semantics) makes the innocent-looking result untrustworthy. This is quiz question 3.</div>
+    <div class="callout"><strong>Why convict the attempt when the result is innocent?</strong> Ferrum cannot know how the <em>backend</em> resolves paths. A framework, a static-file server, and a CGI script all disagree on what <code>/a/../../b</code> means; some collapse it to <code>/b</code>, others follow symlinks or resolve against a different root and escape the document tree. The one thing we <em>can</em> observe is that the client wrote a segment sequence that tries to walk above the root. The conservative choice — convict the attempt, worth <code>CLIMB_POINTS = 8</code> — is correct precisely because the unknown (backend resolution semantics) makes the innocent-looking result untrustworthy. This is question 3.</div>
 
     <p>The <code>inspect</code> function scans <em>both</em> the decoded path (pre-canonicalization) and the canonical form when they differ. Scanning the decoded text means literal <code>../</code> sequences score via <code>traversal:dotdot</code> even when canonicalization would have absorbed them; scanning the canonical form catches sensitive-file paths like <code>/etc/passwd</code> that only assemble cleanly after resolution. Two cheap passes over a short string, belt and suspenders.</p>
 
@@ -238,8 +238,8 @@ flowchart LR
 
   <section id="rules">
     <h2>The Rule Table: Data, Not Code</h2>
-    <p class="lead">~16 rules in a <code>static RULES: &amp;[Rule]</code> array. Data, not code — so the quiz can ask "add a rule" meaningfully, and so an operator can read the table by eye and answer "why did this block?"</p>
-    <p>Each <code>Rule</code> is a name, a point value, and a match kind. Matching is deliberately plain: a <code>Pat</code> enum with three shapes, scanned linearly over the normalized buffer. This is a rejected-alternative worth naming — the KB suggests production shape is <code>RegexSet</code> + Aho-Corasick pre-filters. We already have the <code>regex</code> crate from Level 2, but at ~16 rules a linear pass over an already-normalized string beats the setup cost of set-matching machinery, and the <em>lesson</em> is normalization + scoring, not matcher engineering. Production CRS has thousands of rules; that scale is exactly what the fancier machinery is for. Different scale, different tool.</p>
+    <p class="lead">~16 rules in a <code>static RULES: &amp;[Rule]</code> array. Data, not code — so "add a rule" is a data change, and so an operator can read the table by eye and answer "why did this block?"</p>
+    <p>Each <code>Rule</code> is a name, a point value, and a match kind. Matching is deliberately plain: a <code>Pat</code> enum with three shapes, scanned linearly over the normalized buffer. This is a rejected-alternative worth naming — the KB suggests production shape is <code>RegexSet</code> + Aho-Corasick pre-filters. We already have the <code>regex</code> crate from routing, but at ~16 rules a linear pass over an already-normalized string beats the setup cost of set-matching machinery, and the <em>lesson</em> is normalization + scoring, not matcher engineering. Production CRS has thousands of rules; that scale is exactly what the fancier machinery is for. Different scale, different tool.</p>
 
     <div class="grid3">
       <div class="card">
@@ -286,8 +286,8 @@ flowchart LR
     <p class="muted">Plus four evasion-flag scores applied per surface, not in the table: double-encoding (4), null-byte (6), climb-above-root (8), and no-User-Agent (1).</p>
 
     <h4>The tautology rule &amp; the no-backreferences constraint</h4>
-    <p>The precise SQL tautology is <code>(\d+)=\1</code> — a backreference asserting the two numbers are <em>equal</em>. Rust's <code>regex</code> crate <strong>rejects backreferences by design</strong>. That refusal is not a limitation to route around; it is the same guarantee that makes it safe to run regexes per request at all. Backreferences force backtracking, and backtracking is how a regex becomes a denial-of-service (catastrophic exponential blowup on a crafted input). The <code>regex</code> crate's linear-time promise is exactly what Level 9's blocking audit relied on when it cleared Level 2's <code>~regex</code> routes of being a per-request DoS vector.</p>
-    <div class="callout"><strong>The over-match is correct.</strong> Without backreferences, the rule uses the looser <code>\b(or|and)\s+(\d+\s*=\s*\d+|'[^']*'\s*=\s*'[^']*')</code>, which matches <code>or 1=2</code> — a <em>false</em> tautology — as well as <code>or 1=1</code>. That "imprecision" convicts exactly the right people: <code>or 1=2</code> in a query string is how attackers probe <strong>blind</strong> injection (they compare a true-predicate response to a false-predicate response). The looser pattern catches the probe correctly. This is quiz question 5.</div>
+    <p>The precise SQL tautology is <code>(\d+)=\1</code> — a backreference asserting the two numbers are <em>equal</em>. Rust's <code>regex</code> crate <strong>rejects backreferences by design</strong>. That refusal is not a limitation to route around; it is the same guarantee that makes it safe to run regexes per request at all. Backreferences force backtracking, and backtracking is how a regex becomes a denial-of-service (catastrophic exponential blowup on a crafted input). The <code>regex</code> crate's linear-time promise is exactly what the OS internals part's blocking audit relied on when it cleared the routing part's <code>~regex</code> routes of being a per-request DoS vector.</p>
+    <div class="callout"><strong>The over-match is correct.</strong> Without backreferences, the rule uses the looser <code>\b(or|and)\s+(\d+\s*=\s*\d+|'[^']*'\s*=\s*'[^']*')</code>, which matches <code>or 1=2</code> — a <em>false</em> tautology — as well as <code>or 1=1</code>. That "imprecision" convicts exactly the right people: <code>or 1=2</code> in a query string is how attackers probe <strong>blind</strong> injection (they compare a true-predicate response to a false-predicate response). The looser pattern catches the probe correctly. This is question 5.</div>
   </section>
 
   <section id="scoring">
@@ -309,7 +309,7 @@ flowchart LR
         <p>"Union station" alone scores nothing; "select a plan" alone scores nothing. The <em>conjunction</em> of both words in one normalized surface has no benign URL reading — it is the <code>UNION SELECT</code> exfiltration grammar itself. So the co-occurrence is worth the full threshold on its own.</p>
       </div>
     </div>
-    <div class="callout warn"><strong>What breaks if you swap them?</strong> Score a lone quote at 10 and you convict O'Brien, union station, and every apostrophe on the internet — ops disables the WAF by Friday. Score <code>union select</code> at 2 and a live exfiltration attempt sails under the threshold — the WAF is decorative. The weights encode how much benign traffic <em>looks like</em> each pattern; inverting them inverts the false-positive/false-negative trade in the worst direction on both ends. This is quiz question 4.</div>
+    <div class="callout warn"><strong>What breaks if you swap them?</strong> Score a lone quote at 10 and you convict O'Brien, union station, and every apostrophe on the internet — ops disables the WAF by Friday. Score <code>union select</code> at 2 and a live exfiltration attempt sails under the threshold — the WAF is decorative. The weights encode how much benign traffic <em>looks like</em> each pattern; inverting them inverts the false-positive/false-negative trade in the worst direction on both ends. This is question 4.</div>
 
     <h3>Benign lookalikes are first-class tests</h3>
     <p>A scoring model is only as trustworthy as its false-positive suite. These are all asserted to stay <strong>under</strong> threshold in <code>waf.rs</code>'s tests, and they are the reason the weights are what they are:</p>
@@ -326,24 +326,24 @@ flowchart LR
     </table>
 
     <h4>The no-oracle rule</h4>
-    <p>In <strong>both</strong> modes, the rule hit-list (<code>verdict.hits</code>) goes to the error log at WARN and to metrics — and <strong>nowhere near the client</strong>. A 403 carries a generic <code>403 Forbidden\n</code> body; no <code>X-Waf-Score</code> header is added in either mode. The reason: telling an attacker <em>which</em> rule fired is a payload-tuning oracle. With a rule-naming error page, the workflow is trivial — send a payload, read which rule blocked it, tweak to dodge <em>that</em> rule, repeat until 200. A generic 403 tells them only "no," turning a guided search into blind guessing. This is quiz question 7.</p>
+    <p>In <strong>both</strong> modes, the rule hit-list (<code>verdict.hits</code>) goes to the error log at WARN and to metrics — and <strong>nowhere near the client</strong>. A 403 carries a generic <code>403 Forbidden\n</code> body; no <code>X-Waf-Score</code> header is added in either mode. The reason: telling an attacker <em>which</em> rule fired is a payload-tuning oracle. With a rule-naming error page, the workflow is trivial — send a payload, read which rule blocked it, tweak to dodge <em>that</em> rule, repeat until 200. A generic 403 tells them only "no," turning a guided search into blind guessing. This is question 7.</p>
     <div class="formula">score &ge; threshold  →  block mode: 403 + strike  |  detect mode: log + forward</div>
   </section>
 
   <section id="reputation">
     <h2>Reputation: the Breaker Pointed Inward</h2>
-    <p class="lead">Level 4 built a circuit breaker that treats a backend which keeps 500ing as "unhealthy." Reputation is the same philosophy aimed at clients: a source that keeps attacking is unhealthy the same way, and earns a temporary ban.</p>
-    <p><code>Reputation</code> is a <strong>16-shard</strong> map (<code>Vec&lt;Mutex&lt;HashMap&lt;IpAddr, Offender&gt;&gt;&gt;</code>) keyed by client IP — the same sharded-locking idiom Level 6's rate limiter and Level 11's cache used, so concurrent clients rarely contend on the same lock. Each <code>Offender</code> tracks strikes, the timestamp of the last strike, an optional <code>banned_until</code>, and a <code>bans</code> counter for backoff.</p>
+    <p class="lead">The health checks part built a circuit breaker that treats a backend which keeps 500ing as "unhealthy." Reputation is the same philosophy aimed at clients: a source that keeps attacking is unhealthy the same way, and earns a temporary ban.</p>
+    <p><code>Reputation</code> is a <strong>16-shard</strong> map (<code>Vec&lt;Mutex&lt;HashMap&lt;IpAddr, Offender&gt;&gt;&gt;</code>) keyed by client IP — the same sharded-locking idiom the middleware part's rate limiter and the caching part's cache used, so concurrent clients rarely contend on the same lock. Each <code>Offender</code> tracks strikes, the timestamp of the last strike, an optional <code>banned_until</code>, and a <code>bans</code> counter for backoff.</p>
 
     <h3>Strike → ban → doubling backoff</h3>
     <ol class="flow">
       <li><strong>A conviction adds a strike</strong> with the current timestamp. In block mode; in detect mode strikes are recorded but never enforced.</li>
       <li><strong>Strikes ≥ <code>ban_after</code> (default 3)</strong> within the decay window trips a ban.</li>
-      <li><strong>Ban term = <code>ban_base</code> (default 60 s) × 2<sup>bans</sup></strong>, capped at <code>BAN_CAP = 1 h</code>. First ban 60 s, then 120 s, 240 s… — the Level 4 exponential backoff, applied to clients. On ban, strikes reset to 0 but <code>bans</code> increments, so a source that re-offends the moment a ban lifts earns geometrically longer bans.</li>
-      <li><strong>Lazy decay on lookup</strong> (the Level 11 TTL pattern): there is no sweeper task. On the next <code>is_banned</code> or <code>strike</code> touch, an expired ban lifts and strikes older than the decay window (<code>ban_base × 10</code>) reset to 0. Yesterday's fat-fingered quote doesn't count toward today's ban.</li>
+      <li><strong>Ban term = <code>ban_base</code> (default 60 s) × 2<sup>bans</sup></strong>, capped at <code>BAN_CAP = 1 h</code>. First ban 60 s, then 120 s, 240 s… — the health checks part exponential backoff, applied to clients. On ban, strikes reset to 0 but <code>bans</code> increments, so a source that re-offends the moment a ban lifts earns geometrically longer bans.</li>
+      <li><strong>Lazy decay on lookup</strong> (the caching part TTL pattern): there is no sweeper task. On the next <code>is_banned</code> or <code>strike</code> touch, an expired ban lifts and strikes older than the decay window (<code>ban_base × 10</code>) reset to 0. Yesterday's fat-fingered quote doesn't count toward today's ban.</li>
     </ol>
 
-    <div class="callout"><strong>The ban check is cheap, and that is the point.</strong> A banned IP is refused for roughly <em>one hash and one short mutex lock</em> — no normalization, no rule scan, no allocation. An inspected request runs the full decode-and-scan pipeline over four surfaces. That asymmetry is why the ban check runs <strong>before</strong> inspection and why "cheap refusal of known offenders is most of what reputation buys": under a scanner flood, the expensive work is skipped entirely for the IPs generating the most traffic. This is quiz question 9.</div>
+    <div class="callout"><strong>The ban check is cheap, and that is the point.</strong> A banned IP is refused for roughly <em>one hash and one short mutex lock</em> — no normalization, no rule scan, no allocation. An inspected request runs the full decode-and-scan pipeline over four surfaces. That asymmetry is why the ban check runs <strong>before</strong> inspection and why "cheap refusal of known offenders is most of what reputation buys": under a scanner flood, the expensive work is skipped entirely for the IPs generating the most traffic. This is question 9.</div>
 
     <figure>
 <pre class="mermaid">
@@ -375,7 +375,7 @@ flowchart TD
       <div class="card">
         <span class="tag tech">Survives reload</span>
         <h4>Not amnesty</h4>
-        <p>A Level 12 config reload rebuilds the middleware chains but <em>not</em> this store. Strikes and bans persist — rerouting is not an amnesty, and an operator reloading a route change would not want their active bans wiped.</p>
+        <p>A the production features part config reload rebuilds the middleware chains but <em>not</em> this store. Strikes and bans persist — rerouting is not an amnesty, and an operator reloading a route change would not want their active bans wiped.</p>
       </div>
       <div class="card">
         <span class="tag tech">Restart amnesties</span>
@@ -383,15 +383,15 @@ flowchart TD
         <p>Memory-only: a process restart clears everyone. Honest for a teaching proxy — persistent, cross-customer reputation feeds are precisely the commercial vendors' moat.</p>
       </div>
     </div>
-    <div class="callout analogy"><strong>Analogy:</strong> the bouncer's memory of troublemakers lasts the whole shift and survives a change of the guest list (reload), but he goes home at close and starts fresh tomorrow (restart). A real security firm keeps a shared, permanent blocklist across every venue it staffs — that persistence is the product you pay for. Reload-survival and restart-amnesty are quiz question 10.</div>
+    <div class="callout analogy"><strong>Analogy:</strong> the bouncer's memory of troublemakers lasts the whole shift and survives a change of the guest list (reload), but he goes home at close and starts fresh tomorrow (restart). A real security firm keeps a shared, permanent blocklist across every venue it staffs — that persistence is the product you pay for. Reload-survival and restart-amnesty are question 10.</div>
 
-    <div class="callout warn"><strong>Fail open, always.</strong> If a shard's mutex is poisoned (a thread panicked while holding it), <code>is_banned</code> and <code>strike</code> return "not banned / no ban" rather than propagating the panic. A WAF that panics the whole proxy is a worse outcome than one skipped reputation check — the same fail-open stance Levels 6 and 11 took.</div>
+    <div class="callout warn"><strong>Fail open, always.</strong> If a shard's mutex is poisoned (a thread panicked while holding it), <code>is_banned</code> and <code>strike</code> return "not banned / no ban" rather than propagating the panic. A WAF that panics the whole proxy is a worse outcome than one skipped reputation check — the same fail-open stance middleware and caching took.</div>
   </section>
 
   <section id="middleware">
     <h2>A WAF Is a Middleware — Literally</h2>
-    <p class="lead">No new subsystem. <code>impl Middleware for Waf</code> and the existing Level 6 chain machinery supplies everything a WAF needs: short-circuit rejection, response-phase unwind, per-route config, and <code>rejected_by</code> attribution.</p>
-    <p>Detection is pure sync functions over the request head — exactly the shape the Level 6 trait demands, and the Level 9 "small state machine" pattern. The <code>on_request</code> handler is the whole enforcement path:</p>
+    <p class="lead">No new subsystem. <code>impl Middleware for Waf</code> and the existing the middleware part chain machinery supplies everything a WAF needs: short-circuit rejection, response-phase unwind, per-route config, and <code>rejected_by</code> attribution.</p>
+    <p>Detection is pure sync functions over the request head — exactly the shape the middleware part trait demands, and the OS internals part "small state machine" pattern. The <code>on_request</code> handler is the whole enforcement path:</p>
     <ol class="flow">
       <li><strong>Ban check (block mode only).</strong> <code>reputation.is_banned(ip, now)</code> — if banned, increment <code>ban_refused</code> and <code>Reject(forbidden())</code> immediately, uninspected.</li>
       <li><strong>Inspect.</strong> <code>inspect(req)</code> → <code>Verdict</code>. If <code>score == 0</code>, <code>Continue</code> — the overwhelmingly common case, cheap.</li>
@@ -400,7 +400,7 @@ flowchart TD
     </ol>
 
     <h3>Chain order, and the two orderings rejected</h3>
-    <p>Fixed in <code>MiddlewareConfig::build</code>: <strong>log → request-id → waf → ratelimit → auth → authz</strong>. Two alternatives were considered and rejected, each for a concrete reason (quiz question 6):</p>
+    <p>Fixed in <code>MiddlewareConfig::build</code>: <strong>log → request-id → waf → ratelimit → auth → authz</strong>. Two alternatives were considered and rejected, each for a concrete reason (question 6):</p>
     <table>
       <thead><tr><th>Rejected ordering</th><th>The concrete failure</th></tr></thead>
       <tbody>
@@ -410,23 +410,23 @@ flowchart TD
     </table>
 
     <h3>Per-route options &amp; the boot guardrail</h3>
-    <p><code>waf</code> and <code>waf-threshold</code> joined the Level 6 option keys (<code>L6_KEYS</code> in <code>middleware/mod.rs</code>) because they configure a middleware. Usage: <code>;waf=block</code> or <code>;waf=detect</code>, and <code>;waf-threshold=N</code> (default 10). Off by default, like every security opt-in since Level 8's TLS.</p>
-    <div class="callout warn"><strong>Guardrail:</strong> <code>;waf-threshold=</code> without a <code>;waf=</code> on the same route is a <strong>startup error</strong> ("waf-threshold= needs a waf= on the same route"), not a silent no-op. Tuning a threshold for a WAF that isn't enabled is incoherent config, and the Level 5/6 posture is to fail loudly at boot rather than mislead the operator. An unknown mode or a non-numeric/zero threshold is likewise a boot error.</div>
+    <p><code>waf</code> and <code>waf-threshold</code> joined the middleware part option keys (<code>L6_KEYS</code> in <code>middleware/mod.rs</code>) because they configure a middleware. Usage: <code>;waf=block</code> or <code>;waf=detect</code>, and <code>;waf-threshold=N</code> (default 10). Off by default, like every security opt-in since the security and TLS part's TLS.</p>
+    <div class="callout warn"><strong>Guardrail:</strong> <code>;waf-threshold=</code> without a <code>;waf=</code> on the same route is a <strong>startup error</strong> ("waf-threshold= needs a waf= on the same route"), not a silent no-op. Tuning a threshold for a WAF that isn't enabled is incoherent config, and the proxy headers part/6 posture is to fail loudly at boot rather than mislead the operator. An unknown mode or a non-numeric/zero threshold is likewise a boot error.</div>
   </section>
 
   <section id="honesty">
     <h2>The Honesty Checkpoint</h2>
     <p class="lead">Signature WAFs are a speed bump, not a wall. Build it knowing exactly what it can and cannot promise — the KB kept this verbatim in spirit, and so does the module doc-comment.</p>
-    <p>Determined attackers bypass regex rules; vendors know it, which is why the commercial layers above signatures exist. The real injection fixes live in the <em>application</em>: parameterized queries defeat SQLi structurally, output encoding defeats XSS structurally. No WAF replaces them. What this level honestly buys:</p>
+    <p>Determined attackers bypass regex rules; vendors know it, which is why the commercial layers above signatures exist. The real injection fixes live in the <em>application</em>: parameterized queries defeat SQLi structurally, output encoding defeats XSS structurally. No WAF replaces them. What this part honestly buys:</p>
     <div class="grid3">
       <div class="card"><span class="tag beg">Buys</span><h4>The automated 99%</h4><p>Blocks the constant background noise of scanners and script-kiddie payloads that make up most hostile traffic.</p></div>
       <div class="card"><span class="tag beg">Buys</span><h4>Time during 0-days</h4><p>A virtual patch — a new rule — can hold the line for hours or days while the application fix ships.</p></div>
       <div class="card"><span class="tag beg">Buys</span><h4>Visibility</h4><p>Metrics and logs turn "we might be under attack" into a counter and a hit-list.</p></div>
     </div>
 
-    <div class="callout danger"><strong>Body inspection is absent by architecture, not by omission.</strong> Ferrum streams request bodies in 16 KB windows — Level 1's flat-memory guarantee. A body-inspecting WAF must instead <em>buffer</em> the whole body to scan it, which is a fundamentally different memory architecture (and a DoS surface of its own). So this WAF sees request <strong>heads</strong> only, and says so rather than pretending otherwise. The consequence it structurally cannot see: an injection payload carried in a <code>POST</code> body (e.g. a form-encoded or JSON SQLi in the request body) passes untouched. This is quiz question 11.</div>
+    <div class="callout danger"><strong>Body inspection is absent by architecture, not by omission.</strong> Ferrum streams request bodies in 16 KB windows — the core networking part's flat-memory guarantee. A body-inspecting WAF must instead <em>buffer</em> the whole body to scan it, which is a fundamentally different memory architecture (and a DoS surface of its own). So this WAF sees request <strong>heads</strong> only, and says so rather than pretending otherwise. The consequence it structurally cannot see: an injection payload carried in a <code>POST</code> body (e.g. a form-encoded or JSON SQLi in the request body) passes untouched. This is question 11.</div>
 
-    <h4>The three commercial layers above signatures (quiz 14)</h4>
+    <h4>The three commercial layers above signatures (question 14)</h4>
     <table>
       <thead><tr><th>Layer</th><th>Catches what signatures structurally cannot</th></tr></thead>
       <tbody>
@@ -439,7 +439,7 @@ flowchart TD
 
   <section id="code-map">
     <h2>Code Map</h2>
-    <p class="lead">What Level 13 added or changed. The WAF is one new file plus small edits to wire it into the existing chain, CLI, and metrics.</p>
+    <p class="lead">What the WAF part added or changed. The WAF is one new file plus small edits to wire it into the existing chain, CLI, and metrics.</p>
     <table>
       <thead><tr><th>File / unit</th><th>Responsibility</th></tr></thead>
       <tbody>
@@ -480,26 +480,26 @@ flowchart TD
         <p>None ship a WAF in core. nginx and Apache load ModSecurity as a module; HAProxy typically uses SPOE to an external agent (or Coraza-SPOA). The WAF is always a <em>layer</em>, which is precisely the framing Ferrum takes literally: middleware with opinions.</p>
       </div>
     </div>
-    <div class="callout warn"><strong>Be honest: ours is a teaching build.</strong> ~16 rules against CRS's thousands; a linear string scan against RegexSet + Aho-Corasick pre-filters; head-only against full body inspection; a memory-only per-process reputation store against persistent cross-customer feeds. The value here is understanding the <em>model</em> — normalization, scoring, reputation, the honesty about limits — not the rule count. A production deployment fronts Ferrum with a real WAF; this level teaches what that WAF is doing.</div>
+    <div class="callout warn"><strong>Be honest: ours is a teaching build.</strong> ~16 rules against CRS's thousands; a linear string scan against RegexSet + Aho-Corasick pre-filters; head-only against full body inspection; a memory-only per-process reputation store against persistent cross-customer feeds. The value here is understanding the <em>model</em> — normalization, scoring, reputation, the honesty about limits — not the rule count. A production deployment fronts Ferrum with a real WAF; this part teaches what that WAF is doing.</div>
   </section>
 
   <section id="quiz">
-    <h2>Quiz</h2>
-    <p class="lead">Copied verbatim from PROGRESS.md — Vessey to answer before Level 14. No answers here; the point is to reconstruct the reasoning from the sections above.</p>
+    <h2>Questions</h2>
+    <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
     <div class="qa"><p class="q">1. The KB calls normalization 80% of WAF quality. Take <code>%252e%252e%2fetc/passwd</code> and walk it through both decode passes: what does each pass produce, which flag is raised where, and what total score accrues before any traversal rule even matches?</p></div>
     <div class="qa"><p class="q">2. Why does the double-encoding flag itself score points, independent of what was hidden? What legitimate client behavior would be punished if single-encoding also scored, and why doesn't it?</p></div>
     <div class="qa"><p class="q">3. <code>canonicalize_path("/a/../../b")</code> returns <code>/b</code> with the climb flag set. Why is the ATTEMPT convicted when the resolved path is harmless, and which unknown makes the conservative choice correct?</p></div>
     <div class="qa"><p class="q">4. A lone <code>'</code> scores 2; <code>union</code>+<code>select</code> scores 10. Reconstruct the reasoning for each weight, then explain what breaks operationally if you swap them.</p></div>
-    <div class="qa"><p class="q">5. The tautology rule matches <code>or 1=2</code> — a FALSE tautology. Why is that over-match actually correct, and what does Rust's regex crate refuse to support that forced the looser pattern? Connect that refusal to a safety property L9 identified in the router.</p></div>
+    <div class="qa"><p class="q">5. The tautology rule matches <code>or 1=2</code> — a FALSE tautology. Why is that over-match actually correct, and what does Rust's regex crate refuse to support that forced the looser pattern? Connect that refusal to a safety property OS internals identified in the router.</p></div>
     <div class="qa"><p class="q">6. Chain order puts the WAF after request-id but before ratelimit and auth. Give one concrete consequence of each of the two orderings it rejected (WAF-before-request-id; WAF-after-ratelimit).</p></div>
     <div class="qa"><p class="q">7. The 403 body is generic and the rule hit-list is log-only, in both modes. What attack workflow does a rule-naming error page (or an X-Waf-Score header) enable? Walk it.</p></div>
     <div class="qa"><p class="q">8. Why does detect mode record strikes but never ban? What operational sequence is that designed for, and what state advantage does it hand the operator at the moment enforcement flips on?</p></div>
     <div class="qa"><p class="q">9. The ban check runs before inspection. Quantify what a banned IP costs the proxy per request versus an inspected one, and explain why that asymmetry is "most of what reputation buys."</p></div>
-    <div class="qa"><p class="q">10. The reputation store survives an L12 config reload but not a restart. Defend both halves of that sentence — why is reload-survival correct and why is restart-amnesty acceptable?</p></div>
-    <div class="qa"><p class="q">11. Body inspection is absent by architecture. Name the L1 guarantee that conflicts with it, describe what a body-inspecting WAF must do instead, and name one attack class this WAF consequently cannot see.</p></div>
+    <div class="qa"><p class="q">10. The reputation store survives an production features config reload but not a restart. Defend both halves of that sentence — why is reload-survival correct and why is restart-amnesty acceptable?</p></div>
+    <div class="qa"><p class="q">11. Body inspection is absent by architecture. Name the core networking guarantee that conflicts with it, describe what a body-inspecting WAF must do instead, and name one attack class this WAF consequently cannot see.</p></div>
     <div class="qa"><p class="q">12. The rules live in a <code>const</code> table, not code. Add (on paper) a rule catching <code>&lt;base href=</code> injection: pattern kind, points, and the justification for your weight against the benign-lookalike test.</p></div>
-    <div class="qa"><p class="q">13. Reputation keys on <code>ctx.peer.ip()</code> — the socket address. Three levels made the same choice for three different features. Name them and the shared reason.</p></div>
-    <div class="qa"><p class="q">14. The KB's honesty checkpoint says signature WAFs are a speed bump. Name the three commercial layers above signatures, and for each, what it catches that this level structurally cannot.</p></div>
+    <div class="qa"><p class="q">13. Reputation keys on <code>ctx.peer.ip()</code> — the socket address. Three parts made the same choice for three different features. Name them and the shared reason.</p></div>
+    <div class="qa"><p class="q">14. The KB's honesty checkpoint says signature WAFs are a speed bump. Name the three commercial layers above signatures, and for each, what it catches that this part structurally cannot.</p></div>
   </section>
 
   <section id="cheatsheet">
@@ -539,14 +539,14 @@ flowchart TD
     <div class="qa"><p class="q">Strike</p><p class="a">A recorded conviction against a client IP; <code>ban_after</code> strikes in the decay window trip a ban.</p></div>
     <div class="qa"><p class="q">Oracle</p><p class="a">Any response signal (rule name, score header) that helps an attacker tune payloads. Ferrum gives none — generic 403, log-only hits.</p></div>
     <div class="qa"><p class="q">Detect vs block mode</p><p class="a">Detect logs and forwards (watching first); block returns a 403 and enforces bans. Every WAF ships in detect mode.</p></div>
-    <div class="qa"><p class="q">Lazy decay</p><p class="a">Expiring strikes/bans on the next lookup rather than via a sweeper task — the Level 11 TTL pattern.</p></div>
+    <div class="qa"><p class="q">Lazy decay</p><p class="a">Expiring strikes/bans on the next lookup rather than via a sweeper task — the caching part TTL pattern.</p></div>
   </section>
 </main>
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 13: Basic WAF &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Claims verified against <code>rproxy/src/waf.rs</code>, <code>middleware/mod.rs</code>, <code>router.rs</code>, <code>main.rs</code> and PROGRESS.md. Where ours is crude next to production WAFs, the page says so.</p>
+  <p>Ferrum KB &mdash; Basic WAF</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

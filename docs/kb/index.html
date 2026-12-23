@@ -101,13 +101,13 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Course Index &middot; 14 levels, from scratch</div>
-  <h1>Ferrum: Build Your Own Reverse Proxy<br/><span style="font-size:.6em;color:var(--muted)">The complete level-by-level knowledge base</span></h1>
-  <p class="sub">Ferrum is a production-shaped reverse proxy written from scratch in Rust across 14 course levels &mdash; ~13.4k lines, 280 unit tests, and exactly two dependencies (<code>regex</code>, <code>rustls</code>), everything else hand-rolled on purpose. Each page below teaches one level: what was built, the design decisions and the alternatives rejected, the algorithms and patterns by name, diagrams, the level quiz, and an honest comparison against nginx, Apache httpd, HAProxy, and Envoy.</p>
+  <div class="eyebrow">Ferrum KB &middot; Course Index &middot; 14 parts, from scratch</div>
+  <h1>Ferrum: Build Your Own Reverse Proxy<br/><span style="font-size:.6em;color:var(--muted)">The complete part-by-part knowledge base</span></h1>
+  <p class="sub">Ferrum is a production-shaped reverse proxy written from scratch in Rust across 14 course parts &mdash; ~11k lines, 286 unit tests, and exactly two dependencies (<code>regex</code>, <code>rustls</code>), everything else hand-rolled on purpose. Each page below teaches one part: what was built, the design decisions and the alternatives rejected, the algorithms and patterns by name, diagrams, the questions, and an honest comparison against nginx, Apache httpd, HAProxy, and Envoy.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (course learner)</span>
-    <span class="badge">Scope: all 14 levels</span>
-    <span class="badge">Code: rproxy/ &middot; 280 tests</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
+    <span class="badge">Scope: all 14 parts</span>
+    <span class="badge">Code: rproxy/ &middot; 286 tests</span>
   </div>
 </header>
 
@@ -116,10 +116,10 @@
   <h2>Orientation</h2>
   <a href="#exec-summary">What Ferrum Is</a>
   <a href="#big-picture">The Pipeline</a>
-  <h2>The Levels</h2>
-  <a href="#levels-build">Build Levels (1&ndash;8)</a>
-  <a href="#levels-ops">Ops Levels (10&ndash;13)</a>
-  <a href="#levels-theory">Theory Levels (9, 14)</a>
+  <h2>The Parts</h2>
+  <a href="#build">Building it</a>
+  <a href="#ops">Operating it</a>
+  <a href="#theory">Theory</a>
   <h2>Reference</h2>
   <a href="Interview-Prep-SWE2.html">Interview Prep (SWE-2) &rarr;</a>
   <a href="#tech-map">Tech &amp; Pattern Map</a>
@@ -134,78 +134,78 @@
   <article class="concept">
     <p>A <strong>reverse proxy</strong> sits between clients and backends: it accepts every request, decides which backend should serve it, forwards it (possibly editing headers), and relays the response &mdash; adding load balancing, health checking, caching, TLS termination, and security screening along the way. nginx, HAProxy, and Envoy are the production siblings; Ferrum is the same animal built limb by limb so every mechanism is understood rather than configured.</p>
     <div class="callout analogy"><strong>Analogy.</strong> The proxy is a translator sitting between two phone calls: it listens to the client call, decides who to dial on the second phone, repeats the message (possibly editing it), and repeats the answer back. It can hang up either phone independently, keep the backend line open for the next caller (pooling), or answer from memory without dialing at all (caching).</div>
-    <p>The course rule that shaped everything: <strong>zero dependencies unless hand-rolling is dangerous</strong>. Only two exceptions were ever granted &mdash; <code>regex</code> (Level 2, and its no-backtracking guarantee quietly became a security property two levels later) and the <code>rustls</code> family (Level 8, because hand-rolling crypto is the level's named mistake #1). Everything else &mdash; HTTP parsing, connection pooling, the metrics registry, the Prometheus text format, the LRU cache, the TOML config parser, the WAF &mdash; is ours, with the design arguments written into the code as teaching comments.</p>
+    <p>The course rule that shaped everything: <strong>zero dependencies unless hand-rolling is dangerous</strong>. Only two exceptions were ever granted &mdash; <code>regex</code> (routing, and its no-backtracking guarantee quietly became a security property two parts later) and the <code>rustls</code> family (security and TLS, because hand-rolling crypto is the part's named mistake #1). Everything else &mdash; HTTP parsing, connection pooling, the metrics registry, the Prometheus text format, the LRU cache, the TOML config parser, the WAF &mdash; is ours, with the design arguments written into the code as teaching comments.</p>
   </article>
 </section>
 
 <section id="big-picture">
   <h2>The Pipeline</h2>
-  <p>Every request walks this path. Each stage is one level's work; the pages linked below own the details.</p>
+  <p>Every request walks this path. Each stage is one part's work; the pages linked below own the details.</p>
   <figure>
   <pre class="mermaid">
 flowchart LR
-  C["Client"] --> A["Accept + limits<br/>(L1, L8)"]
-  A --> T["TLS terminate<br/>(L8)"]
-  T --> P["Parse head<br/>(L1)"]
-  P --> R["Route<br/>(L2)"]
-  R --> M["Middleware: WAF, rate, auth<br/>(L6, L13)"]
-  M --> K["Cache lookup<br/>(L11)"]
+  C["Client"] --> A["Accept + limits<br/>(core networking, security and TLS)"]
+  A --> T["TLS terminate<br/>(security and TLS)"]
+  T --> P["Parse head<br/>(core networking)"]
+  P --> R["Route<br/>(routing)"]
+  R --> M["Middleware: WAF, rate, auth<br/>(middleware, the WAF)"]
+  M --> K["Cache lookup<br/>(caching)"]
   K -->|hit| W["Write response"]
-  K -->|miss| B["Balance + breaker<br/>(L3, L4)"]
-  B --> F["Rewrite + forward<br/>(L5, L7 pool)"]
+  K -->|miss| B["Balance + breaker<br/>(load balancing, health checks)"]
+  B --> F["Rewrite + forward<br/>(proxy headers, performance pool)"]
   F --> O["Backend"]
-  O --> S["Store in cache<br/>(L11)"]
+  O --> S["Store in cache<br/>(caching)"]
   S --> W
   W --> C
   </pre>
-  <figcaption>The request lifecycle. Observability (L10) watches every stage; production features (L12) reload and drain the whole machine; L9 and L14 are about the machinery underneath and the fleet above.</figcaption>
+  <figcaption>The request lifecycle. Observability watches every stage; production features reload and drain the whole machine; OS internals and scalability are about the machinery underneath and the fleet above.</figcaption>
   </figure>
 </section>
 
-<section id="levels-build">
-  <h2>Build Levels (1&ndash;8)</h2>
+<section id="build">
+  <h2>Building it</h2>
   <div class="grid2">
-    <div class="card"><h3><a href="Level-01-Core-Networking.html">Level 1 &mdash; Core Networking</a></h3><p>TCP accept loop, HTTP/1.1 parsing and body framing, forwarding, keep-alive, request-smuggling defenses. The <code>Conn&lt;S&gt;</code> generic and 16&nbsp;KB windowed streaming that every later level leans on.</p></div>
-    <div class="card"><h3><a href="Level-02-Routing.html">Level 2 &mdash; Routing</a></h3><p>RouteTable, path matchers (exact/prefix/wildcard/regex/any), host+method filters, specificity ranking, <code>Arc</code> sharing. The <code>regex</code> dependency decision.</p></div>
-    <div class="card"><h3><a href="Level-03-Load-Balancing.html">Level 3 &mdash; Load Balancing</a></h3><p>Seven algorithms from round-robin to a consistent-hash ring; the RAII <code>Lease</code> whose <code>Drop</code> releases inflight counts on every exit path.</p></div>
-    <div class="card"><h3><a href="Level-04-Health-Checks.html">Level 4 &mdash; Health Checks</a></h3><p>The three-state circuit breaker, passive+active feeds, exponential backoff, the prober task, and a real recovery-deadlock bug story.</p></div>
-    <div class="card"><h3><a href="Level-05-Proxy-Headers.html">Level 5 &mdash; Proxy Headers &amp; Rewriting</a></h3><p>XFF/X-Real-IP/XFH/XFP and why each has a different trust policy; path/Host rewriting; the protected-header guardrail; CRLF-injection hardening.</p></div>
-    <div class="card"><h3><a href="Level-06-Middleware.html">Level 6 &mdash; Middleware</a></h3><p>The synchronous two-phase pipeline (and why not the async onion), auth with constant-time compares, the sharded token-bucket rate limiter, rejection semantics.</p></div>
-    <div class="card"><h3><a href="Level-07-Performance.html">Level 7 &mdash; Performance</a></h3><p>The bounded LIFO connection pool, the five-condition poolability predicate, backend deadlines &mdash; and the cross-task TOCTOU bug only a whole-branch review could see.</p></div>
-    <div class="card"><h3><a href="Level-08-Security-TLS.html">Level 8 &mdash; Security &amp; TLS</a></h3><p>rustls termination and mTLS (the one from-scratch exception), the handshake-placement DoS decision, connection limits, CIDR policy, body/header caps.</p></div>
+    <div class="card"><h3><a href="core-networking.html">Core Networking</a></h3><p>TCP accept loop, HTTP/1.1 parsing and body framing, forwarding, keep-alive, request-smuggling defenses. The <code>Conn&lt;S&gt;</code> generic and 16&nbsp;KB windowed streaming that every later part leans on.</p></div>
+    <div class="card"><h3><a href="routing.html">Routing</a></h3><p>RouteTable, path matchers (exact/prefix/wildcard/regex/any), host+method filters, specificity ranking, <code>Arc</code> sharing. The <code>regex</code> dependency decision.</p></div>
+    <div class="card"><h3><a href="load-balancing.html">Load Balancing</a></h3><p>Seven algorithms from round-robin to a consistent-hash ring; the RAII <code>Lease</code> whose <code>Drop</code> releases inflight counts on every exit path.</p></div>
+    <div class="card"><h3><a href="health-checks.html">Health Checks</a></h3><p>The three-state circuit breaker, passive+active feeds, exponential backoff, the prober task, and a real recovery-deadlock bug story.</p></div>
+    <div class="card"><h3><a href="proxy-headers.html">Proxy Headers &amp; Rewriting</a></h3><p>XFF/X-Real-IP/XFH/XFP and why each has a different trust policy; path/Host rewriting; the protected-header guardrail; CRLF-injection hardening.</p></div>
+    <div class="card"><h3><a href="middleware.html">Middleware</a></h3><p>The synchronous two-phase pipeline (and why not the async onion), auth with constant-time compares, the sharded token-bucket rate limiter, rejection semantics.</p></div>
+    <div class="card"><h3><a href="performance.html">Performance</a></h3><p>The bounded LIFO connection pool, the five-condition poolability predicate, backend deadlines &mdash; and the cross-task TOCTOU bug only a whole-branch review could see.</p></div>
+    <div class="card"><h3><a href="security-tls.html">Security &amp; TLS</a></h3><p>rustls termination and mTLS (the one from-scratch exception), the handshake-placement DoS decision, connection limits, CIDR policy, body/header caps.</p></div>
   </div>
 </section>
 
-<section id="levels-ops">
-  <h2>Ops Levels (10&ndash;13)</h2>
+<section id="ops">
+  <h2>Operating it</h2>
   <div class="grid2">
-    <div class="card"><h3><a href="Level-10-Observability.html">Level 10 &mdash; Observability</a></h3><p>Hand-rolled metrics (counters, gauges, histograms, Prometheus text format), leveled error log, JSON access log with stage timings, the separate admin plane.</p></div>
-    <div class="card"><h3><a href="Level-11-Caching.html">Level 11 &mdash; Caching</a></h3><p>Sharded approximately-LRU store, RFC 9111 semantics, the cache key as the level's one dangerous decision, both revalidation legs, streaming tee capture.</p></div>
-    <div class="card"><h3><a href="Level-12-Production-Features.html">Level 12 &mdash; Production Features</a></h3><p>Config file lowered onto the CLI vocabulary, <code>--validate</code>, graceful shutdown reusing the L8 limiter as drain tracker, hot reload via one pointer swap.</p></div>
-    <div class="card"><h3><a href="Level-13-Basic-WAF.html">Level 13 &mdash; Basic WAF</a></h3><p>Normalize-then-match-then-score (the CRS model), IP reputation as the breaker pointed inward, detect-before-block, and the honesty checkpoint.</p></div>
+    <div class="card"><h3><a href="observability.html">Observability</a></h3><p>Hand-rolled metrics (counters, gauges, histograms, Prometheus text format), leveled error log, JSON access log with stage timings, the separate admin plane.</p></div>
+    <div class="card"><h3><a href="caching.html">Caching</a></h3><p>Sharded approximately-LRU store, RFC 9111 semantics, the cache key as the part's one dangerous decision, both revalidation legs, streaming tee capture.</p></div>
+    <div class="card"><h3><a href="production-features.html">Production Features</a></h3><p>Config file lowered onto the CLI vocabulary, <code>--validate</code>, graceful shutdown reusing the security and TLS limiter as drain tracker, hot reload via one pointer swap.</p></div>
+    <div class="card"><h3><a href="basic-waf.html">Basic WAF</a></h3><p>Normalize-then-match-then-score (the CRS model), IP reputation as the breaker pointed inward, detect-before-block, and the honesty checkpoint.</p></div>
   </div>
 </section>
 
-<section id="levels-theory">
-  <h2>Theory Levels (9, 14)</h2>
+<section id="theory">
+  <h2>Theory</h2>
   <div class="grid2">
-    <div class="card"><h3><a href="Level-09-OS-Internals.html">Level 9 &mdash; OS Internals</a></h3><p>epoll/kqueue, the C10K problem, the full <code>.await</code>&rarr;Waker&rarr;reactor path traced through Ferrum's own code, the await map, nginx as the same architecture.</p></div>
-    <div class="card"><h3><a href="Level-14-Scalability.html">Level 14 &mdash; Scalability &amp; HA</a></h3><p>Who balances the load balancers, the fleet state audit (don't share / share approximately / share for real), CDN integration, every level's cluster-scale reappearance.</p></div>
+    <div class="card"><h3><a href="os-internals.html">OS Internals</a></h3><p>epoll/kqueue, the C10K problem, the full <code>.await</code>&rarr;Waker&rarr;reactor path traced through Ferrum's own code, the await map, nginx as the same architecture.</p></div>
+    <div class="card"><h3><a href="scalability.html">Scalability &amp; HA</a></h3><p>Who balances the load balancers, the fleet state audit (don't share / share approximately / share for real), CDN integration, every part's cluster-scale reappearance.</p></div>
   </div>
 </section>
 
 <section id="tech-map">
   <h2>Tech &amp; Pattern Map</h2>
-  <p>The named patterns and algorithms, and where each first earns its keep. Details live on the level pages.</p>
+  <p>The named patterns and algorithms, and where each first earns its keep. Details live on the part pages.</p>
   <table>
-    <thead><tr><th>Pattern / Algorithm</th><th>Level</th><th>Where &amp; why</th></tr></thead>
+    <thead><tr><th>Pattern / Algorithm</th><th>Part</th><th>Where &amp; why</th></tr></thead>
     <tbody>
       <tr><td>Task-per-connection (async state machines)</td><td>1</td><td><code>tokio::spawn</code> per accept; 10k connections = 10k heap state machines, not 10k threads</td></tr>
-      <tr><td>Generic-over-stream (<code>Conn&lt;S&gt;</code>)</td><td>1&rarr;8</td><td>Static dispatch; the seam that let TLS drop in seven levels later with zero core changes</td></tr>
+      <tr><td>Generic-over-stream (<code>Conn&lt;S&gt;</code>)</td><td>1&rarr;8</td><td>Static dispatch; the seam that let TLS drop in seven parts later with zero core changes</td></tr>
       <tr><td>Specificity-ranked matching</td><td>2</td><td>Most-specific route wins, ties broken by host/method constraints</td></tr>
-      <tr><td>Consistent hashing (ring)</td><td>3</td><td><code>chash</code> upstreams; reappears at L14 as Maglev's job one tier up</td></tr>
+      <tr><td>Consistent hashing (ring)</td><td>3</td><td><code>chash</code> upstreams; reappears at scalability as Maglev's job one tier up</td></tr>
       <tr><td>RAII guards (<code>Drop</code> = release)</td><td>3, 7, 8, 10</td><td>Lease inflight counts, pooled connections, limiter slots, the conn gauge &mdash; cleanup that cannot be forgotten</td></tr>
-      <tr><td>Circuit breaker (3-state)</td><td>4</td><td>Closed/Open/HalfOpen with exponential backoff; reappears at L13 pointed at clients</td></tr>
+      <tr><td>Circuit breaker (3-state)</td><td>4</td><td>Closed/Open/HalfOpen with exponential backoff; reappears at the WAF pointed at clients</td></tr>
       <tr><td>Two-phase onion middleware (sync)</td><td>6</td><td>Forward <code>on_request</code>, reverse <code>on_response</code>, without owning the streamed body</td></tr>
       <tr><td>Sharded locking (16 shards)</td><td>6, 11, 13</td><td>Rate limiter, cache, reputation &mdash; concurrency without a global mutex on the hot path</td></tr>
       <tr><td>Token bucket</td><td>6</td><td>Lazy refill, no timer task; per-IP keyed on the socket peer, never XFF</td></tr>
@@ -222,38 +222,37 @@ flowchart LR
 
 <section id="industry">
   <h2>Ferrum vs the Industry</h2>
-  <div class="callout"><strong>Read this honestly.</strong> Ferrum is a teaching build: single process, one machine, ~16 WAF rules, no HTTP/2, no benchmark suite. The comparisons on each level page exist because the <em>disagreements</em> between production proxies are the lesson &mdash; not because Ferrum competes with them.</div>
+  <div class="callout"><strong>Read this honestly.</strong> Ferrum is a teaching build: single process, one machine, ~16 WAF rules, no HTTP/2, no benchmark suite. The comparisons on each part page exist because the <em>disagreements</em> between production proxies are the lesson &mdash; not because Ferrum competes with them.</div>
   <table>
     <thead><tr><th>System</th><th>Concurrency model</th><th>Config</th><th>Famous for</th><th>Ferrum's kinship</th></tr></thead>
     <tbody>
-      <tr><td><strong>nginx</strong> (2004, C)</td><td>Master + N single-threaded epoll workers</td><td>Static file, SIGHUP re-exec</td><td>Raw efficiency; ~half the web</td><td>Same event-loop architecture; Tokio writes the state machines nginx's authors wrote by hand (L9)</td></tr>
-      <tr><td><strong>Apache httpd</strong> (1995, C)</td><td>MPM modules: prefork/worker/event</td><td>Static file + .htaccess</td><td>The original extensible server; module ecosystem</td><td>Ferrum's middleware chain is the spiritual heir of the module hook chain (L6)</td></tr>
-      <tr><td><strong>HAProxy</strong> (2001, C)</td><td>Event loop, multi-threaded since 1.8</td><td>Static file</td><td>Extreme L4/L7 reliability; the classic LB</td><td>The balancer algorithms and health-check asymmetry are HAProxy's bread and butter (L3&ndash;L4)</td></tr>
-      <tr><td><strong>Envoy</strong> (2016, C++)</td><td>One event loop per thread</td><td>Dynamic xDS over gRPC</td><td>Service mesh sidecar; first-class observability</td><td>L10's metrics depth and L12's validate-and-swap reload are Envoy's philosophy in miniature</td></tr>
-      <tr><td><strong>Cloudflare Pingora</strong> (Rust)</td><td>Tokio async, work stealing</td><td>Control plane</td><td>Proof Rust+Tokio runs planet-scale proxy fleets</td><td>The same stack, literally &mdash; Ferrum follows the Pingora lineage (L9, L12)</td></tr>
+      <tr><td><strong>nginx</strong> (2004, C)</td><td>Master + N single-threaded epoll workers</td><td>Static file, SIGHUP re-exec</td><td>Raw efficiency; ~half the web</td><td>Same event-loop architecture; Tokio writes the state machines nginx's authors wrote by hand (OS internals)</td></tr>
+      <tr><td><strong>Apache httpd</strong> (1995, C)</td><td>MPM modules: prefork/worker/event</td><td>Static file + .htaccess</td><td>The original extensible server; module ecosystem</td><td>Ferrum's middleware chain is the spiritual heir of the module hook chain (middleware)</td></tr>
+      <tr><td><strong>HAProxy</strong> (2001, C)</td><td>Event loop, multi-threaded since 1.8</td><td>Static file</td><td>Extreme L4/L7 reliability; the classic LB</td><td>The balancer algorithms and health-check asymmetry are HAProxy's bread and butter (load balancing and health checks)</td></tr>
+      <tr><td><strong>Envoy</strong> (2016, C++)</td><td>One event loop per thread</td><td>Dynamic xDS over gRPC</td><td>Service mesh sidecar; first-class observability</td><td>The observability part's metrics depth and the production features part's validate-and-swap reload are Envoy's philosophy in miniature</td></tr>
+      <tr><td><strong>Cloudflare Pingora</strong> (Rust)</td><td>Tokio async, work stealing</td><td>Control plane</td><td>Proof Rust+Tokio runs planet-scale proxy fleets</td><td>The same stack, literally &mdash; Ferrum follows the Pingora lineage (OS internals, production features)</td></tr>
     </tbody>
   </table>
 </section>
 
 <section id="stats">
-  <h2>Course Stats</h2>
+  <h2>In Numbers</h2>
   <div class="grid3">
-    <div class="card"><h3>14 / 14</h3><p>levels complete (L9, L14 theory)</p></div>
-    <div class="card"><h3>280</h3><p>unit tests, all green</p></div>
-    <div class="card"><h3>~13.4k</h3><p>lines across 15 source files</p></div>
+    <div class="card"><h3>14 / 14</h3><p>parts complete (OS internals and scalability are theory)</p></div>
+    <div class="card"><h3>286</h3><p>unit tests, all green</p></div>
+    <div class="card"><h3>~11k</h3><p>lines across 15 source files</p></div>
     <div class="card"><h3>2</h3><p>dependencies: regex, rustls &mdash; everything else from scratch</p></div>
-    <div class="card"><h3>10</h3><p>design specs in docs/superpowers/specs/</p></div>
-    <div class="card"><h3>12</h3><p>level quizzes pending in PROGRESS.md</p></div>
+    <div class="card"><h3>10</h3><p>design docs in docs/design/</p></div>
     <div class="card"><h3>72</h3><p>SWE-2 interview questions: <a href="Interview-Prep-SWE2.html">Interview Prep page</a></p></div>
   </div>
-  <p style="margin-top:1em">Source of truth: <code>PROGRESS.md</code> (tracker + per-level write-ups + quizzes), <code>docs/superpowers/specs/</code> (design docs), <code>rproxy/src/</code> (the code, with teaching comments).</p>
+  <p style="margin-top:1em">Source of truth: <code>PROGRESS.md</code> (tracker + write-ups per part), <code>docs/design/</code> (design docs), <code>rproxy/src/</code> (the code, with teaching comments).</p>
 </section>
 
 </main>
 </div>
 
 <footer>
-  Ferrum Knowledge Base &middot; generated 2026-09-02 &middot; course repo: github.com/Vasant18/Ferrum
+  Ferrum Knowledge Base &middot; source: github.com/Vasant18/Ferrum
 </footer>
 
 <script type="module">

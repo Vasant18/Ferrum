@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 14: Scalability & HA</title>
+<title>Ferrum KB — Scalability & HA</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,19 +101,19 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 14 of 14 &middot; Scalability &amp; High Availability</div>
+  <div class="eyebrow">Ferrum KB &middot; Scalability &amp; High Availability</div>
   <h1>Scalability &amp; HA<br/><span style="font-size:.6em;color:var(--muted)">who balances the load balancers?</span></h1>
-  <p class="sub">The course's final level, and a theory level like Level 9: no code changed. One proxy, however fast, is a single point of failure with a ceiling. This page asks what happens when "the proxy" becomes "the proxy <em>tier</em>" — and finds, satisfyingly, that every level of this course reappears wearing a bigger hat. Every claim below was verified against <code>rproxy/src</code> by grep, not recalled.</p>
+  <p class="sub">The course's final part, and a theory part like no code changed. One proxy, however fast, is a single point of failure with a ceiling. This page asks what happens when "the proxy" becomes "the proxy <em>tier</em>" — and finds, satisfyingly, that every part of this course reappears wearing a bigger hat. Every claim below was verified against <code>rproxy/src</code> by grep, not recalled.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + the curious</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: theory — N &gt; 1 audit of this tree</span>
-    <span class="badge">Source: docs/level-14-scalability.md</span>
+    <span class="badge">Source: docs/scalability.md</span>
     <span class="badge">Course status: 14/14 complete</span>
     <span class="badge">Reading time: ~24 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-13-Basic-WAF.html">&larr; Level 13: Basic WAF</a> &nbsp;&middot;&nbsp;
+    <a href="basic-waf.html">&larr; Basic WAF</a> &nbsp;&middot;&nbsp;
     <a href="index.html">Course index &rarr;</a>
   </p>
 </header>
@@ -133,23 +133,23 @@
   <h2>Compare</h2>
   <a href="#industry">How Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
 <main>
   <section id="exec-summary">
     <h2>Executive Summary</h2>
-    <p class="lead">Level 14 is the capstone: a theory level that takes the single-instance proxy built across Levels 1–13 and asks the one question the whole design has been quietly deferring — <strong>what breaks when there are N of these instead of one?</strong></p>
-    <p>The method is Level 9's: read the concepts through Ferrum's own code, verify every claim against the tree, and name precisely what would break at N &gt; 1. Four movements. First, <strong>who balances the load balancers</strong> — the traffic-distribution ladder (DNS round-robin, VRRP/keepalived floating VIPs, anycast, and the L4-tier-over-L7-tier architecture inside every major cloud), with the pleasing recursion that a Maglev-style L4 tier consistent-hashes flows exactly like <code>balancer.rs</code>'s <code>chash</code> ring, and hashes the 4-tuple for the same affinity reason <code>iphash</code> exists.</p>
-    <p>Second, the centerpiece: a <strong>state audit</strong> of <code>rproxy/src</code> against the design hierarchy <em>don't share / share approximately / share for real</em>. Routes, health, pools, and metrics ship to N instances unchanged. Rate limits, WAF reputation, and the cache go quietly approximate at N &gt; 1 — each with a remedy. Only exactly-once duties (cert renewal) need real consensus, and the honest rule is <em>use a store, don't implement Raft</em>. Third, <strong>high availability</strong>: the L4 flap-prevention asymmetry generalizes to fleet membership, L10's <code>/health</code> is what an L4 tier consumes, L12's drain is half a rolling deploy, and failure domains stack process → machine → site. Fourth, <strong>CDN integration</strong>, which lands on three seams this course already built. The closing claim: distributed systems aren't a different subject; they're the same subject, multiplied. <strong>Course complete: 14/14 levels, 280 tests, ~13.4k lines, two dependencies</strong> (regex, rustls) — everything else from scratch, on purpose.</p>
-    <div class="callout"><strong>Theory level, no code.</strong> Like Level 9 (OS Internals), nothing in <code>rproxy/src</code> changed. That is the correct outcome, not a shortfall: the single-instance code was built well enough that the fleet story is mostly about which existing state is safe to duplicate — and the surprising answer is "almost all of it."</div>
+    <p class="lead">The scalability part is the capstone: a theory part that takes the single-instance proxy built across core networking to the WAF and asks the one question the whole design has been quietly deferring — <strong>what breaks when there are N of these instead of one?</strong></p>
+    <p>The method is the OS internals part's: read the concepts through Ferrum's own code, verify every claim against the tree, and name precisely what would break at N &gt; 1. Four movements. First, <strong>who balances the load balancers</strong> — the traffic-distribution ladder (DNS round-robin, VRRP/keepalived floating VIPs, anycast, and the L4-tier-over-L7-tier architecture inside every major cloud), with the pleasing recursion that a Maglev-style L4 tier consistent-hashes flows exactly like <code>balancer.rs</code>'s <code>chash</code> ring, and hashes the 4-tuple for the same affinity reason <code>iphash</code> exists.</p>
+    <p>Second, the centerpiece: a <strong>state audit</strong> of <code>rproxy/src</code> against the design hierarchy <em>don't share / share approximately / share for real</em>. Routes, health, pools, and metrics ship to N instances unchanged. Rate limits, WAF reputation, and the cache go quietly approximate at N &gt; 1 — each with a remedy. Only exactly-once duties (cert renewal) need real consensus, and the honest rule is <em>use a store, don't implement Raft</em>. Third, <strong>high availability</strong>: the health checks flap-prevention asymmetry generalizes to fleet membership, the observability part's <code>/health</code> is what an L4 tier consumes, the production features part's drain is half a rolling deploy, and failure domains stack process → machine → site. Fourth, <strong>CDN integration</strong>, which lands on three seams this course already built. The closing claim: distributed systems aren't a different subject; they're the same subject, multiplied. <strong>Course complete: 14/14 parts, 286 tests, ~11k lines, two dependencies</strong> (regex, rustls) — everything else from scratch, on purpose.</p>
+    <div class="callout"><strong>Theory part, no code.</strong> Like the OS internals part (OS Internals), nothing in <code>rproxy/src</code> changed. That is the correct outcome, not a shortfall: the single-instance code was built well enough that the fleet story is mostly about which existing state is safe to duplicate — and the surprising answer is "almost all of it."</div>
   </section>
 
   <section id="big-picture">
     <h2>The Big Picture</h2>
-    <p class="lead">Ferrum spent Levels 3–4 deciding which <em>backend</em> gets a request. At cluster scale the same question recurses one layer up: which <em>proxy</em> gets the connection?</p>
-    <p>In production a Ferrum-shaped proxy is rarely the first thing a packet touches. Above it sit tiers whose only job is to spread load across the proxy fleet, and below it sit the backends it already knows how to balance. The mandatory diagram for this level is that full stack: anycast (or DNS) gets a client to a <em>site</em>; a thin L4 tier inside the site consistent-hashes the 4-tuple onto the L7 fleet; the Ferrum-shaped L7 proxies do the real work; and each proxy load-balances its backends exactly as Levels 3–4 built. Each layer does what it is cheapest at.</p>
+    <p class="lead">Ferrum spent load balancing and health checks deciding which <em>backend</em> gets a request. At cluster scale the same question recurses one layer up: which <em>proxy</em> gets the connection?</p>
+    <p>In production a Ferrum-shaped proxy is rarely the first thing a packet touches. Above it sit tiers whose only job is to spread load across the proxy fleet, and below it sit the backends it already knows how to balance. The mandatory diagram for this part is that full stack: anycast (or DNS) gets a client to a <em>site</em>; a thin L4 tier inside the site consistent-hashes the 4-tuple onto the L7 fleet; the Ferrum-shaped L7 proxies do the real work; and each proxy load-balances its backends exactly as load balancing and health checks built. Each layer does what it is cheapest at.</p>
     <figure>
 <pre class="mermaid">
 flowchart TD
@@ -163,11 +163,11 @@ flowchart TD
     L4A --> P3["Ferrum L7 #3"]
   end
   S1 --> L4A
-  P1 --> B["Backends<br/>(L3/L4 balancing — already built)"]
+  P1 --> B["Backends<br/>(load balancing / health checks balancing — already built)"]
   P2 --> B
   P3 --> B
 </pre>
-    <figcaption>The tiered architecture this level is about. Ferrum is the L7 row. Everything above it (anycast, the L4 tier) is what a fleet adds; everything below it (backend balancing) is what Levels 3–4 already do. The L4 tier's consistent hashing is the same algorithm as Ferrum's own <code>chash</code> ring, one layer up.</figcaption>
+    <figcaption>The tiered architecture this part is about. Ferrum is the L7 row. Everything above it (anycast, the L4 tier) is what a fleet adds; everything below it (backend balancing) is what load balancing and health checks already do. The L4 tier's consistent hashing is the same algorithm as Ferrum's own <code>chash</code> ring, one layer up.</figcaption>
     </figure>
     <div class="callout analogy"><strong>Analogy:</strong> a single ticket booth (one proxy) has a maximum throughput and shuts the whole show if the clerk faints. A fleet is a row of booths with a greeter at the door (the L4 tier) who sends you to a booth and remembers which one — so your follow-up questions go to the same clerk who has your file open (4-tuple affinity). A second greeter at a second venue (anycast) means even a fire at one venue doesn't close the show.</div>
   </section>
@@ -189,7 +189,7 @@ flowchart TD
     <p>The layering in practice reads top-to-bottom: <strong>anycast or DNS gets a client to a site; an L4 tier inside the site consistent-hashes the 4-tuple onto the L7 fleet; Ferrum-shaped proxies do the L7 work.</strong> Each layer does what it is cheapest at — coarse geographic steering at the top, cheap per-flow steering in the middle, expensive per-request logic (routing, TLS, WAF, caching) at the bottom.</p>
 
     <h3>The recursion worth savoring</h3>
-    <p>The best part of this level is that Ferrum already <em>contains</em> the core idea of the tier that would sit above it. Two grep-verified facts:</p>
+    <p>The best part of this part is that Ferrum already <em>contains</em> the core idea of the tier that would sit above it. Two grep-verified facts:</p>
     <div class="grid2">
       <div class="card">
         <span class="tag tech">Same algorithm, one layer up</span>
@@ -203,7 +203,7 @@ flowchart TD
       </div>
     </div>
     <div class="callout analogy"><strong>Analogy:</strong> consistent hashing is a coat-check where each coat's ticket number maps to a fixed peg. Add a peg and only the coats near it move; the rest stay put. That's why a proxy can join the fleet mid-day without the L4 tier dropping every live connection — and it's the same ring we already built one floor down.</div>
-    <div class="callout warn"><strong>Which resource can't you just buy more of?</strong> Anycast. DNS records, VIPs, and L4 nodes are things you provision. Anycast requires <em>owning routable IP space</em> and running BGP sessions with transit providers — administrative, not purchasable off a shelf. That's the quiz-1 trap.</div>
+    <div class="callout warn"><strong>Which resource can't you just buy more of?</strong> Anycast. DNS records, VIPs, and L4 nodes are things you provision. Anycast requires <em>owning routable IP space</em> and running BGP sessions with transit providers — administrative, not purchasable off a shelf. That's the question-1 trap.</div>
   </section>
 
   <section id="state-audit">
@@ -228,7 +228,7 @@ flowchart TD
       <div class="card">
         <span class="tag beg">Don't share</span>
         <h4>Route table / config</h4>
-        <p><code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> (L12). The identical <code>ferrum.toml</code> is pushed to every instance; SIGHUP is already the reload interface a config-push pipeline would call. The grown-up version is a control plane streaming config (Envoy's xDS) — and <strong>L12 unknowingly built the data-plane half</strong>: validate wholesale, swap atomically, never die on bad input. A control plane is just "someone else runs <code>reload()</code> for you, over gRPC."</p>
+        <p><code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> (production features). The identical <code>ferrum.toml</code> is pushed to every instance; SIGHUP is already the reload interface a config-push pipeline would call. The grown-up version is a control plane streaming config (Envoy's xDS) — and <strong>Production features unknowingly built the data-plane half</strong>: validate wholesale, swap atomically, never die on bad input. A control plane is just "someone else runs <code>reload()</code> for you, over gRPC."</p>
       </div>
       <div class="card">
         <span class="tag beg">Don't share</span>
@@ -237,12 +237,12 @@ flowchart TD
       </div>
       <div class="card">
         <span class="tag beg">Don't share</span>
-        <h4>Connection pool (L7)</h4>
+        <h4>Connection pool (performance)</h4>
         <p>Per-instance by nature — a pooled backend socket belongs to the process that opened it. Nothing to share; nothing to change.</p>
       </div>
       <div class="card">
         <span class="tag beg">Don't share</span>
-        <h4>Metrics (L10)</h4>
+        <h4>Metrics (observability)</h4>
         <p>Prometheus was <em>designed</em> for fleets — the scraper aggregates across instances. <code>ferrum_requests_total</code> summed over N proxies is the fleet number. The per-instance registry needs zero changes; the fleet view is a query, not a code change.</p>
       </div>
     </div>
@@ -257,24 +257,24 @@ flowchart TD
         <li><strong>Remedy A — per-instance &divide;N:</strong> set 33/s per instance. Often exactly the right trade: zero coordination, and the fleet total is what you wanted.</li>
         <li><strong>Remedy B — Redis loose counts:</strong> an async-replicated counter buys a slightly-loose <em>global</em> limit. The 16-shard design generalizes directly — the shards just move from in-process mutexes to Redis keys.</li>
       </ul>
-      <div class="callout warn"><strong>Why not count exactly?</strong> Exact distributed counting costs a <em>synchronous round-trip per request</em> to the shared counter. That latency is almost never worth it; the approximate answer is the right trade. This is the quiz-5 cost that rules out exactness.</div>
+      <div class="callout warn"><strong>Why not count exactly?</strong> Exact distributed counting costs a <em>synchronous round-trip per request</em> to the shared counter. That latency is almost never worth it; the approximate answer is the right trade. This is the question-5 cost that rules out exactness.</div>
     </article>
 
     <article class="concept">
-      <h3>WAF reputation — <code>waf.rs</code> <code>REPUTATION: OnceLock</code> (L13)</h3>
+      <h3>WAF reputation — <code>waf.rs</code> <code>REPUTATION: OnceLock</code> (the WAF)</h3>
       <p>Strikes and bans live in a process-wide <code>OnceLock</code> at <code>waf.rs:523</code> — so they are per-instance. An attacker spraying a 3-proxy fleet gets <strong>3&times; the strike budget</strong> before every instance has independently banned them. Same <em>shape</em> as rate limiting (a WAF reputation store IS a rate limiter for hostility), so same remedies. The twist: commercial WAFs share reputation across <em>customers</em>, not merely across their own instances — the network effect the vendors treat as a moat, and something a from-scratch build structurally can't replicate.</p>
     </article>
 
     <article class="concept">
-      <h3>The response cache — <code>cache.rs</code> (L11)</h3>
+      <h3>The response cache — <code>cache.rs</code> (caching)</h3>
       <p>N independent caches mean N misses per resource and N revalidations — <strong>wasteful but correct</strong>. Each cache honors the same RFC 9111 rules; nothing leaks and nothing is served stale that shouldn't be. Two fixes, and "don't fix it" is a legitimate one:</p>
       <ul>
         <li><strong>Don't fix it:</strong> a CDN above absorbs the hit rate, making the local cache a second-order optimization.</li>
-        <li><strong>Consistent-hash the cache keys</strong> across the tier so each resource has one home proxy — the L3 <code>chash</code> ring making its <em>third</em> appearance (backends → proxies → cache keys).</li>
+        <li><strong>Consistent-hash the cache keys</strong> across the tier so each resource has one home proxy — the load balancing <code>chash</code> ring making its <em>third</em> appearance (backends → proxies → cache keys).</li>
       </ul>
     </article>
 
-    <div class="callout"><strong>The pleasant find — <code>active_connections</code>, request-id seeds, ban backoff clocks</strong> are all per-instance and all fine. The request-id scheme (L6) already seeds per-process precisely so N instances don't collide in a shared log. <em>That decision was cluster-ready three levels before clusters were on the table.</em></div>
+    <div class="callout"><strong>The pleasant find — <code>active_connections</code>, request-id seeds, ban backoff clocks</strong> are all per-instance and all fine. The request-id scheme (middleware) already seeds per-process precisely so N instances don't collide in a shared log. <em>That decision was cluster-ready three parts before clusters were on the table.</em></div>
 
     <h3>Tier 3 — Needs real coordination (share for real — rarely)</h3>
     <div class="grid2">
@@ -286,24 +286,24 @@ flowchart TD
       <div class="card">
         <span class="tag adv">Share for real</span>
         <h4>Sessions</h4>
-        <p>The cluster answer to L3's <code>iphash</code> affinity is to make affinity <em>unnecessary</em> — externalize session state (Redis) or carry it in the token (JWT), so ANY proxy and ANY backend can serve ANY user. Statelessness is what makes horizontal scaling linear. <code>iphash</code> remains the fallback when a legacy backend hoards state in memory.</p>
+        <p>The cluster answer to the load balancing part's <code>iphash</code> affinity is to make affinity <em>unnecessary</em> — externalize session state (Redis) or carry it in the token (JWT), so ANY proxy and ANY backend can serve ANY user. Statelessness is what makes horizontal scaling linear. <code>iphash</code> remains the fallback when a legacy backend hoards state in memory.</p>
       </div>
     </div>
-    <div class="callout danger"><strong>Wasteful vs. wrong — the distinction that matters (quiz 6).</strong> N caches are <em>wasteful but correct</em>: redundant work, identical answers. N rate limiters are <em>quietly wrong</em>: they admit N&times; the intended traffic. The difference is whether the state is a <em>read-through optimization</em> (cache — being wrong just means a miss) or an <em>enforcement budget</em> (rate limit — being wrong means the limit is a lie). Optimizations tolerate duplication; budgets don't.</div>
+    <div class="callout danger"><strong>Wasteful vs. wrong — the distinction that matters (question 6).</strong> N caches are <em>wasteful but correct</em>: redundant work, identical answers. N rate limiters are <em>quietly wrong</em>: they admit N&times; the intended traffic. The difference is whether the state is a <em>read-through optimization</em> (cache — being wrong just means a miss) or an <em>enforcement budget</em> (rate limit — being wrong means the limit is a lie). Optimizations tolerate duplication; budgets don't.</div>
   </section>
 
   <section id="ha">
     <h2>3 &middot; High Availability — What Actually Pages You</h2>
-    <p class="lead">HA at fleet scale isn't new machinery; it's three single-instance mechanisms this course already built, generalized one level up.</p>
+    <p class="lead">HA at fleet scale isn't new machinery; it's three single-instance mechanisms this course already built, generalized one part up.</p>
 
     <article class="concept">
       <h3>The health-check asymmetry generalizes</h3>
-      <p>L4's "down after 3 failures, up after 2 successes" prevents <em>flapping</em> for backends. Fleet membership uses the identical asymmetry for proxies: an L4 tier health-checks its L7 fleet the way <code>health.rs</code> probes backends. <strong>L10's <code>/health</code> endpoint is exactly what it would hit</strong> — and that endpoint's deliberate "degraded &ne; dead" distinction is what keeps a <em>backend</em> outage from cascading into the <em>proxy tier's</em> removal. A proxy whose backends are down is degraded, not dead; it should stay in rotation to serve cached content and return honest 502s, not be yanked and pile load onto its siblings.</p>
+      <p>The health checks part's "down after 3 failures, up after 2 successes" prevents <em>flapping</em> for backends. Fleet membership uses the identical asymmetry for proxies: an L4 tier health-checks its L7 fleet the way <code>health.rs</code> probes backends. <strong>The observability part's <code>/health</code> endpoint is exactly what it would hit</strong> — and that endpoint's deliberate "degraded &ne; dead" distinction is what keeps a <em>backend</em> outage from cascading into the <em>proxy tier's</em> removal. A proxy whose backends are down is degraded, not dead; it should stay in rotation to serve cached content and return honest 502s, not be yanked and pile load onto its siblings.</p>
     </article>
 
     <article class="concept">
       <h3>Graceful everything becomes rolling deploys</h3>
-      <p>L12's drain + <code>Connection: close</code> is the <em>per-instance</em> move. The fleet version is "remove from the L4 tier &rarr; drain &rarr; replace &rarr; re-add", orchestrated by Kubernetes or equivalent. The KB already conceded this at L12: in-process graceful restart (FD passing, <code>SO_REUSEPORT</code>) lost to the platform's rolling deploy, because the orchestrator now rolls pods. L12's drain is <strong>half</strong> of that dance — the "drain" step — and the other half (remove/re-add from the tier) is the orchestrator's job, not the proxy's.</p>
+      <p>The production features part's drain + <code>Connection: close</code> is the <em>per-instance</em> move. The fleet version is "remove from the L4 tier &rarr; drain &rarr; replace &rarr; re-add", orchestrated by Kubernetes or equivalent. The KB already conceded this at production features: in-process graceful restart (FD passing, <code>SO_REUSEPORT</code>) lost to the platform's rolling deploy, because the orchestrator now rolls pods. The production features part's drain is <strong>half</strong> of that dance — the "drain" step — and the other half (remove/re-add from the tier) is the orchestrator's job, not the proxy's.</p>
     </article>
 
     <article class="concept">
@@ -312,13 +312,13 @@ flowchart TD
       <table>
         <thead><tr><th>Domain</th><th>Detection</th><th>Recovery</th><th>Per-instance analogue built in</th></tr></thead>
         <tbody>
-          <tr><td><strong>Process</strong></td><td>Tokio task panics are contained (L12 worker-processes analysis)</td><td>Supervisor restarts the process</td><td>L12 — panic containment per task</td></tr>
-          <tr><td><strong>Machine</strong></td><td>VRRP peer / L4 tier health check fails</td><td>VRRP failover or L4 tier reroutes flows</td><td>L4 breakers + <code>health.rs</code> probers</td></tr>
+          <tr><td><strong>Process</strong></td><td>Tokio task panics are contained (production features worker-processes analysis)</td><td>Supervisor restarts the process</td><td>Production features — panic containment per task</td></tr>
+          <tr><td><strong>Machine</strong></td><td>VRRP peer / L4 tier health check fails</td><td>VRRP failover or L4 tier reroutes flows</td><td>Health checks breakers + <code>health.rs</code> probers</td></tr>
           <tr><td><strong>Site</strong></td><td>BGP session drops / site monitor fails</td><td>Anycast withdraws the site's BGP announcement</td><td>(no per-instance analogue — this is genuinely new)</td></tr>
         </tbody>
       </table>
     </article>
-    <div class="callout"><strong>The one genuinely new problem (quiz 14).</strong> Almost everything here is a single-instance mechanism enlarged. The exception with <em>no</em> single-instance analogue in this codebase is <strong>distributed consensus / leader election</strong> (and its cousin, the network partition — "split brain"). A single process never disagrees with itself about who is the leader; a fleet can, and resolving that needs Raft/Paxos machinery that has no counterpart anywhere in Ferrum's tree. That's why the study doc deliberately ends on it rather than on self-congratulation.</div>
+    <div class="callout"><strong>The one genuinely new problem (question 14).</strong> Almost everything here is a single-instance mechanism enlarged. The exception with <em>no</em> single-instance analogue in this codebase is <strong>distributed consensus / leader election</strong> (and its cousin, the network partition — "split brain"). A single process never disagrees with itself about who is the leader; a fleet can, and resolving that needs Raft/Paxos machinery that has no counterpart anywhere in Ferrum's tree. That's why the study doc deliberately ends on it rather than on self-congratulation.</div>
   </section>
 
   <section id="cdn">
@@ -326,44 +326,44 @@ flowchart TD
     <p class="lead">In production, Ferrum-shaped proxies usually sit <em>behind</em> a CDN. Three consequences, and each lands on a seam this course already built.</p>
     <div class="grid3">
       <div class="card">
-        <span class="tag tech">Seam: L5 + L8</span>
+        <span class="tag tech">Seam: Proxy headers + security and TLS</span>
         <h4>The "client IP" is a CDN node</h4>
-        <p>L5's trust rules (overwrite <code>X-Real-IP</code>, append to XFF, key limits on the socket peer) need one refinement: a <em>published allowlist</em> of CDN ranges from which <code>X-Forwarded-For</code> may be trusted. <strong>L8's <code>CidrList</code> is literally the machinery</strong> (<code>security.rs</code>) — <code>--allow-cidr</code> pointed at <em>trust</em> rather than <em>admission</em>.</p>
+        <p>The proxy headers part's trust rules (overwrite <code>X-Real-IP</code>, append to XFF, key limits on the socket peer) need one refinement: a <em>published allowlist</em> of CDN ranges from which <code>X-Forwarded-For</code> may be trusted. <strong>The security and TLS part's <code>CidrList</code> is literally the machinery</strong> (<code>security.rs</code>) — <code>--allow-cidr</code> pointed at <em>trust</em> rather than <em>admission</em>.</p>
       </div>
       <div class="card">
-        <span class="tag tech">Seam: L11</span>
+        <span class="tag tech">Seam: Caching</span>
         <h4>The cache becomes layer two</h4>
-        <p>The CDN's edge sites absorb the hit rate; L11's cache catches what leaks through. <code>s-maxage</code> vs <code>max-age</code> (L11 honored both) is exactly how an origin speaks to the two layers <em>differently</em> — a long shared-cache TTL for the CDN, a short/absent private TTL for the browser.</p>
+        <p>The CDN's edge sites absorb the hit rate; the caching part's cache catches what leaks through. <code>s-maxage</code> vs <code>max-age</code> (caching honored both) is exactly how an origin speaks to the two layers <em>differently</em> — a long shared-cache TTL for the CDN, a short/absent private TTL for the browser.</p>
       </div>
       <div class="card">
-        <span class="tag tech">Seam: L7 + L1</span>
+        <span class="tag tech">Seam: Performance + core networking</span>
         <h4>Origin pull is a keep-alive client</h4>
-        <p>A CDN node multiplexing thousands of users over a few hot connections is the <em>ideal</em> customer for L7's connection pools and L1's keep-alive loop. Nothing to change — the design that made pooling worthwhile makes CDN origin-pull cheap.</p>
+        <p>A CDN node multiplexing thousands of users over a few hot connections is the <em>ideal</em> customer for the performance part's connection pools and the core networking part's keep-alive loop. Nothing to change — the design that made pooling worthwhile makes CDN origin-pull cheap.</p>
       </div>
     </div>
   </section>
 
   <section id="closing-map">
     <h2>5 &middot; The Closing Map</h2>
-    <p class="lead">Every level of this course reappears at cluster scale wearing a bigger hat. This table is the whole thesis in one glance.</p>
+    <p class="lead">Every part of this course reappears at cluster scale wearing a bigger hat. This table is the whole thesis in one glance.</p>
     <table>
       <thead><tr><th>Single instance (built)</th><th>Fleet (theory)</th></tr></thead>
       <tbody>
-        <tr><td>L3 consistent-hash ring over backends</td><td>Maglev-style hashing of flows over proxies</td></tr>
-        <tr><td>L4 breakers + probers</td><td>Fleet membership + L4-tier health checks</td></tr>
-        <tr><td>L6 / L13 per-IP buckets &amp; strikes</td><td>Redis-replicated approximate global limits</td></tr>
-        <tr><td>L10 <code>/health</code>, <code>/metrics</code></td><td>The endpoints the tier and the scraper consume</td></tr>
-        <tr><td>L11 cache</td><td>Layer two behind the CDN, or chash-partitioned</td></tr>
-        <tr><td>L12 SIGHUP reload</td><td>Control plane (xDS); config push</td></tr>
-        <tr><td>L12 drain</td><td>Rolling deploys</td></tr>
+        <tr><td>Load balancing consistent-hash ring over backends</td><td>Maglev-style hashing of flows over proxies</td></tr>
+        <tr><td>Health checks breakers + probers</td><td>Fleet membership + L4-tier health checks</td></tr>
+        <tr><td>Middleware / the WAF per-IP buckets &amp; strikes</td><td>Redis-replicated approximate global limits</td></tr>
+        <tr><td>Observability <code>/health</code>, <code>/metrics</code></td><td>The endpoints the tier and the scraper consume</td></tr>
+        <tr><td>Caching cache</td><td>Layer two behind the CDN, or chash-partitioned</td></tr>
+        <tr><td>Production features SIGHUP reload</td><td>Control plane (xDS); config push</td></tr>
+        <tr><td>Production features drain</td><td>Rolling deploys</td></tr>
       </tbody>
     </table>
-    <div class="callout story"><strong>The closing claim.</strong> Distributed systems aren't a different subject; they're the same subject, multiplied. The vocabulary built here — consistent hashing, breakers, drain, atomic config swap, anomaly scoring — is the vocabulary of the Envoy architecture docs, the Maglev paper, and the Pingora posts, readable now as a peer rather than a tourist. <strong>Course complete: 14/14 levels. 280 tests, ~13.4k lines, two dependencies</strong> (regex, rustls) — everything else from scratch, on purpose.</div>
+    <div class="callout story"><strong>The closing claim.</strong> Distributed systems aren't a different subject; they're the same subject, multiplied. The vocabulary built here — consistent hashing, breakers, drain, atomic config swap, anomaly scoring — is the vocabulary of the Envoy architecture docs, the Maglev paper, and the Pingora posts, readable now as a peer rather than a tourist. <strong>Course complete: 14/14 parts. 286 tests, ~11k lines, two dependencies</strong> (regex, rustls) — everything else from scratch, on purpose.</div>
   </section>
 
   <section id="code-map">
     <h2>Code Map</h2>
-    <p class="lead">A theory level changes no code. This map instead points at the <em>existing</em> code each fleet concept audits — the files you would open to see the single-instance form of every fleet idea above.</p>
+    <p class="lead">A theory part changes no code. This map instead points at the <em>existing</em> code each fleet concept audits — the files you would open to see the single-instance form of every fleet idea above.</p>
     <table>
       <thead><tr><th>File / symbol</th><th>What it is (single instance)</th><th>Fleet role</th></tr></thead>
       <tbody>
@@ -372,15 +372,15 @@ flowchart TD
         <tr><td><code>balancer.rs</code> breakers + <code>health.rs</code> probers</td><td>Three-state breaker, one prober per upstream</td><td>Independent per-instance learning; generalizes to fleet membership</td></tr>
         <tr><td><code>middleware/ratelimit.rs</code> — 16-shard buckets (<code>SHARDS = 16</code>)</td><td>Per-process token buckets, socket-IP keyed</td><td>&times;N admission; shards move to Redis keys for a loose global limit</td></tr>
         <tr><td><code>waf.rs:523</code> — <code>REPUTATION: OnceLock</code></td><td>Per-process strikes &amp; bans</td><td>&times;N strike budget; commercial feeds share cross-customer</td></tr>
-        <tr><td><code>cache.rs</code> (L11)</td><td>Sharded approximate-LRU, RFC 9111</td><td>&times;N misses — wasteful but correct; chash-partition or CDN above</td></tr>
-        <tr><td><code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> + SIGHUP reload (L12)</td><td>Validate wholesale, swap atomically</td><td>The data-plane half of an xDS control plane</td></tr>
-        <tr><td><code>ConnLimiter</code> drain (L12) + <code>Connection: close</code></td><td>Per-instance graceful shutdown</td><td>The "drain" step of a rolling deploy</td></tr>
-        <tr><td><code>admin.rs</code> — <code>/health</code>, <code>/metrics</code> (L10)</td><td>Degraded &ne; dead; Prometheus text</td><td>Consumed by the L4 tier and the fleet scraper</td></tr>
-        <tr><td><code>security.rs</code> — <code>CidrList</code> (L8)</td><td>allow/deny on socket peer</td><td>The trusted-CDN-ranges allowlist for XFF</td></tr>
-        <tr><td>request-id seeding (L6, <code>observe.rs</code>)</td><td>Per-process seed</td><td>Cluster-ready collision avoidance, built three levels early</td></tr>
+        <tr><td><code>cache.rs</code> (caching)</td><td>Sharded approximate-LRU, RFC 9111</td><td>&times;N misses — wasteful but correct; chash-partition or CDN above</td></tr>
+        <tr><td><code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> + SIGHUP reload (production features)</td><td>Validate wholesale, swap atomically</td><td>The data-plane half of an xDS control plane</td></tr>
+        <tr><td><code>ConnLimiter</code> drain (production features) + <code>Connection: close</code></td><td>Per-instance graceful shutdown</td><td>The "drain" step of a rolling deploy</td></tr>
+        <tr><td><code>admin.rs</code> — <code>/health</code>, <code>/metrics</code> (observability)</td><td>Degraded &ne; dead; Prometheus text</td><td>Consumed by the L4 tier and the fleet scraper</td></tr>
+        <tr><td><code>security.rs</code> — <code>CidrList</code> (security and TLS)</td><td>allow/deny on socket peer</td><td>The trusted-CDN-ranges allowlist for XFF</td></tr>
+        <tr><td>request-id seeding (middleware, <code>observe.rs</code>)</td><td>Per-process seed</td><td>Cluster-ready collision avoidance, built three parts early</td></tr>
       </tbody>
     </table>
-    <div class="callout warn"><strong>Unverified in code, stated as theory:</strong> the exact line for <code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> and the <code>ConnLimiter</code>-as-drain wiring are attributed to L12 per PROGRESS.md and the study doc rather than re-grepped here; the <code>chash</code> (598), <code>iphash</code> (711), <code>REPUTATION</code> (523), <code>SHARDS = 16</code>, and <code>CidrList</code> references were grep-confirmed against the tree while building this page.</div>
+    <div class="callout warn"><strong>Unverified in code, stated as theory:</strong> the exact line for <code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> and the <code>ConnLimiter</code>-as-drain wiring are attributed to production features per PROGRESS.md and the study doc rather than re-grepped here; the <code>chash</code> (598), <code>iphash</code> (711), <code>REPUTATION</code> (523), <code>SHARDS = 16</code>, and <code>CidrList</code> references were grep-confirmed against the tree while building this page.</div>
   </section>
 
   <section id="industry">
@@ -405,30 +405,30 @@ flowchart TD
       <div class="card">
         <span class="tag tech">Envoy</span>
         <h4>Data plane + control plane, split by design</h4>
-        <p>Envoy is a pure <em>data plane</em>; configuration streams in over <strong>xDS</strong> from a separate control plane (Istio, etc.). This is precisely the split L14 names: <strong>L12's validate-wholesale/atomic-swap reload is Envoy's data-plane half already built</strong>; the other half (gRPC config streaming, service discovery, fleet-wide push) is what a control plane adds. Envoy is the north star this whole course was quietly triangulating toward.</p>
+        <p>Envoy is a pure <em>data plane</em>; configuration streams in over <strong>xDS</strong> from a separate control plane (Istio, etc.). This is precisely the split scalability names: <strong>The production features part's validate-wholesale/atomic-swap reload is Envoy's data-plane half already built</strong>; the other half (gRPC config streaming, service discovery, fleet-wide push) is what a control plane adds. Envoy is the north star this whole course was quietly triangulating toward.</p>
       </div>
     </div>
-    <div class="callout"><strong>Honest placement.</strong> On shared fleet state, Ferrum today is at the open-source-nginx / httpd tier: per-instance, no cross-instance sync. HAProxy's stick-table peers and Envoy's xDS are the two directions ours would grow. The satisfying part — and the point of this level — is that the <em>shapes</em> already match: our reload IS xDS's data plane, our chash ring IS Maglev's, our breakers ARE fleet membership. The gap is coordination plumbing, not architecture.</div>
+    <div class="callout"><strong>Honest placement.</strong> On shared fleet state, Ferrum today is at the open-source-nginx / httpd tier: per-instance, no cross-instance sync. HAProxy's stick-table peers and Envoy's xDS are the two directions ours would grow. The satisfying part — and the point of this part — is that the <em>shapes</em> already match: our reload IS xDS's data plane, our chash ring IS Maglev's, our breakers ARE fleet membership. The gap is coordination plumbing, not architecture.</div>
   </section>
 
   <section id="quiz">
-    <h2>Quiz</h2>
-    <p class="lead">The final quiz, copied verbatim from PROGRESS.md — Vessey answers these to close the course. No answers here.</p>
+    <h2>Questions</h2>
+    <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
     <div class="qa">
       <ol class="flow">
         <li>Rank DNS round-robin, VRRP, and anycast by failover speed and explain what mechanically limits each. Which one requires resources you cannot simply buy more of, and what are they?</li>
         <li>The L4-over-L7 architecture puts a consistent-hashing tier ABOVE your proxies. Why must the L4 tier hash the 4-tuple rather than round-robin packets, and which Ferrum algorithm exists for the same reason one layer down?</li>
         <li>Classify Ferrum's route table, rate limiter, and TLS-cert renewal into the KB's three-tier state hierarchy, and justify each placement in one sentence.</li>
-        <li>Health state is deliberately NOT shared across a fleet. What makes slight disagreement between instances harmless here, and what property of the L4 breaker design (built eight levels earlier) makes independent learning cheap?</li>
+        <li>Health state is deliberately NOT shared across a fleet. What makes slight disagreement between instances harmless here, and what property of the health checks breaker design (built eight parts earlier) makes independent learning cheap?</li>
         <li>A <code>rate=100/s</code> route behind 3 Ferrum instances admits ~300/s. Give the two remedies in the share-approximately tier and state the cost that rules out exact distributed counting.</li>
         <li>Why is N independent caches "wasteful but correct" while N independent rate limiters are "quietly wrong"? What distinguishes the two kinds of state?</li>
-        <li>An attacker sprays a 3-instance fleet. Walk through what the L13 reputation store does per instance, what the fleet-level effect is, and what commercial WAFs have that structurally fixes it.</li>
+        <li>An attacker sprays a 3-instance fleet. Walk through what the WAF reputation store does per instance, what the fleet-level effect is, and what commercial WAFs have that structurally fixes it.</li>
         <li>Leader election via an etcd lease: describe the mechanism (what is leased, what renewing means, what losing it triggers), and name the one Ferrum duty on the horizon that would first need it.</li>
-        <li>"Statelessness is what makes horizontal scaling linear." Connect that claim to L3's iphash: what problem does iphash solve, why does the cluster answer make it unnecessary, and when does it remain the right tool?</li>
-        <li>Your proxy moves behind a CDN. Name the three integration consequences from the study doc and, for each, the existing Ferrum seam (level + mechanism) it lands on.</li>
-        <li>L12 built SIGHUP reload; Envoy uses xDS. State precisely which half of the control-plane/data-plane split L12 already implements, and what the other half adds.</li>
-        <li>Failure domains stack: process, machine, site. For each, name the detection mechanism and the recovery mechanism from the study doc, and identify which levels of this course built the per-instance analogue.</li>
-        <li>The Rust concepts map says ArcSwap/atomic config swap solves hot reload. Ferrum used <code>RwLock&lt;Arc&lt;T&gt;&gt;</code> instead. What does real <code>arc_swap</code> buy over the RwLock form, and why was the difference immaterial here? (L12's design doc took a position — check it.)</li>
+        <li>"Statelessness is what makes horizontal scaling linear." Connect that claim to the load balancing part's iphash: what problem does iphash solve, why does the cluster answer make it unnecessary, and when does it remain the right tool?</li>
+        <li>Your proxy moves behind a CDN. Name the three integration consequences from the study doc and, for each, the existing Ferrum seam (part + mechanism) it lands on.</li>
+        <li>Production features built SIGHUP reload; Envoy uses xDS. State precisely which half of the control-plane/data-plane split production features already implements, and what the other half adds.</li>
+        <li>Failure domains stack: process, machine, site. For each, name the detection mechanism and the recovery mechanism from the study doc, and identify which parts of this course built the per-instance analogue.</li>
+        <li>The Rust concepts map says ArcSwap/atomic config swap solves hot reload. Ferrum used <code>RwLock&lt;Arc&lt;T&gt;&gt;</code> instead. What does real <code>arc_swap</code> buy over the RwLock form, and why was the difference immaterial here? (the production features part's design doc took a position — check it.)</li>
         <li>The course's final claim: "distributed systems are the same subject, multiplied." Argue it concretely using exactly three mechanisms you built, tracing each from its single-instance form to its fleet form — then name ONE genuinely new problem that only exists at fleet scale, with no single-instance analogue in this codebase.</li>
       </ol>
     </div>
@@ -441,16 +441,16 @@ flowchart TD
     <table>
       <thead><tr><th>Item</th><th>Value</th><th>Note</th></tr></thead>
       <tbody>
-        <tr><td>Course levels complete</td><td>14 / 14</td><td>Build phase done; L9 &amp; L14 are theory levels</td></tr>
-        <tr><td>Total tests</td><td>280</td><td>261 kept green from L12 + 19 in L13; unchanged in L14</td></tr>
-        <tr><td>Total lines</td><td>~13.4k</td><td>Everything except regex + rustls from scratch</td></tr>
-        <tr><td>Dependencies</td><td>2</td><td><code>regex</code> (L2, linear-time), <code>rustls</code> (L8)</td></tr>
+        <tr><td>Course parts complete</td><td>14 / 14</td><td>Build phase done; OS internals &amp; scalability are theory parts</td></tr>
+        <tr><td>Total tests</td><td>280</td><td>261 kept green from production features + 19 in the WAF; unchanged in scalability</td></tr>
+        <tr><td>Total lines</td><td>~11k</td><td>Everything except regex + rustls from scratch</td></tr>
+        <tr><td>Dependencies</td><td>2</td><td><code>regex</code> (routing, linear-time), <code>rustls</code> (security and TLS)</td></tr>
         <tr><td>Rate-limit shards</td><td>16</td><td><code>SHARDS = 16</code> in <code>middleware/ratelimit.rs</code></td></tr>
         <tr><td>chash ring</td><td><code>balancer.rs:598</code></td><td>Same algorithm a Maglev L4 tier runs</td></tr>
         <tr><td>iphash</td><td><code>balancer.rs:711</code></td><td>4-tuple affinity, one layer down from the L4 tier</td></tr>
         <tr><td>WAF reputation store</td><td><code>waf.rs:523</code></td><td>Process-wide <code>OnceLock</code>; per-instance at N&gt;1</td></tr>
         <tr><td>VRRP scaling ceiling</td><td>2</td><td>Active/passive; wastes half the hardware</td></tr>
-        <tr><td>Ban backoff cap (L13)</td><td>1 h</td><td>Per-instance clock — fine to duplicate</td></tr>
+        <tr><td>Ban backoff cap (the WAF)</td><td>1 h</td><td>Per-instance clock — fine to duplicate</td></tr>
       </tbody>
     </table>
 
@@ -472,22 +472,22 @@ flowchart TD
       <p><strong>4-tuple</strong> — (source IP, source port, destination IP, destination port); the identity of a TCP flow. The L4 tier hashes it so every packet of a flow lands on the same proxy.</p>
       <p><strong>Maglev</strong> — Google's consistent-hashing L4 load balancer; the production embodiment of the same ring Ferrum's <code>chash</code> builds.</p>
       <p><strong>Consistent hashing</strong> — a hashing scheme where adding/removing one node reshuffles only ~1/N of keys, not all of them. Used at three layers: backends, proxies, cache keys.</p>
-      <p><strong>xDS</strong> — Envoy's family of gRPC discovery APIs by which a control plane streams config to data-plane proxies. L12's reload is its data-plane half.</p>
-      <p><strong>Control plane / data plane</strong> — the data plane moves packets/requests (Ferrum); the control plane decides config and pushes it. L12 built the data-plane half of config management.</p>
+      <p><strong>xDS</strong> — Envoy's family of gRPC discovery APIs by which a control plane streams config to data-plane proxies. The production features part's reload is its data-plane half.</p>
+      <p><strong>Control plane / data plane</strong> — the data plane moves packets/requests (Ferrum); the control plane decides config and pushes it. Production features built the data-plane half of config management.</p>
       <p><strong>Leader election</strong> — picking exactly one instance to perform a singleton duty, via a TTL'd lease on a consensus store (etcd/ZooKeeper). The one genuinely new fleet problem with no single-instance analogue here.</p>
-      <p><strong>Lease</strong> — a key with a TTL the holder must keep renewing; losing it (crash/partition) hands the role to another instance. (Distinct from Ferrum's L3 RAII <code>Lease</code>, which is inflight-connection accounting.)</p>
-      <p><strong>Rolling deploy</strong> — replace fleet instances one at a time: remove from the L4 tier &rarr; drain &rarr; replace &rarr; re-add. L12's drain is the middle step.</p>
+      <p><strong>Lease</strong> — a key with a TTL the holder must keep renewing; losing it (crash/partition) hands the role to another instance. (Distinct from Ferrum's load balancing RAII <code>Lease</code>, which is inflight-connection accounting.)</p>
+      <p><strong>Rolling deploy</strong> — replace fleet instances one at a time: remove from the L4 tier &rarr; drain &rarr; replace &rarr; re-add. The production features part's drain is the middle step.</p>
       <p><strong>Failure domain</strong> — a blast radius (process / machine / site); each domain's failure is the next domain's health-check event.</p>
       <p><strong>Wasteful vs. wrong</strong> — duplicated read-through state (cache) is wasteful but correct; duplicated enforcement budgets (rate limits) are quietly wrong because they multiply the limit.</p>
     </dl>
-    <p class="muted">Full write-up: <code>docs/level-14-scalability.md</code>. Per-level "what was studied" and this quiz: <code>PROGRESS.md</code> &sect; Level 14.</p>
+    <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
   </section>
 </main>
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 14: Scalability &amp; High Availability &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Claims verified against <code>rproxy/src</code> and <code>docs/level-14-scalability.md</code>. This is a theory level; where the fleet story is aspirational rather than built, the page says so plainly.</p>
+  <p>Ferrum KB &mdash; Scalability &amp; High Availability</p>
+  <p class="muted">A teaching reverse proxy in Rust. Claims verified against <code>rproxy/src</code> and <code>docs/scalability.md</code>. This is a theory part; where the fleet story is aspirational rather than built, the page says so plainly.</p>
 </footer>
 </body>
 </html>

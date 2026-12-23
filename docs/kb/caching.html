@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 11: Caching</title>
-<meta name="description" content="Level 11 of the Ferrum reverse-proxy course: a sharded, approximately-LRU in-memory response cache that honors RFC 9111 shared-cache semantics — the cache key as the one dangerous decision, both revalidation legs, a body tee, and unsafe-method invalidation." />
+<title>Ferrum KB — Caching</title>
+<meta name="description" content="The caching part of the Ferrum reverse-proxy course: a sharded, approximately-LRU in-memory response cache that honors RFC 9111 shared-cache semantics — the cache key as the one dangerous decision, both revalidation legs, a body tee, and unsafe-method invalidation." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
   mermaid.initialize({
@@ -101,19 +101,19 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 11 of 14 &middot; Caching</div>
+  <div class="eyebrow">Ferrum KB &middot; Caching</div>
   <h1>Caching<br/><span style="font-size:.6em;color:var(--muted)">a shared RFC 9111 cache — the fastest backend request is the one you never make</span></h1>
-  <p class="sub">Level 11 turns Ferrum into a <em>shared</em> HTTP cache that <em>honors</em> the protocol's caching contract rather than inventing one. Two halves in one file, <code>cache.rs</code>: a bounded, sharded, approximately-LRU, TTL-expiring store that knows nothing about HTTP; and a set of pure functions that encode RFC 9111's cacheability rules and know nothing about locking. The level's whole danger is concentrated in one place — <strong>the cache key</strong> — because getting it wrong is how a shared cache leaks one user's data to another.</p>
+  <p class="sub">The caching part turns Ferrum into a <em>shared</em> HTTP cache that <em>honors</em> the protocol's caching contract rather than inventing one. Two halves in one file, <code>cache.rs</code>: a bounded, sharded, approximately-LRU, TTL-expiring store that knows nothing about HTTP; and a set of pure functions that encode RFC 9111's cacheability rules and know nothing about locking. The part's whole danger is concentrated in one place — <strong>the cache key</strong> — because getting it wrong is how a shared cache leaks one user's data to another.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + the curious</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: storage engine + RFC 9111 semantics, std + tokio only</span>
     <span class="badge">Key file: cache.rs (1121 lines)</span>
     <span class="badge">Reading time: ~26 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-10-Observability.html">&larr; Level 10: Observability</a> &nbsp;&middot;&nbsp;
-    <a href="Level-12-Production-Features.html">Level 12: Production Features &rarr;</a>
+    <a href="observability.html">&larr; Observability</a> &nbsp;&middot;&nbsp;
+    <a href="production-features.html">Production Features &rarr;</a>
   </p>
 </header>
 
@@ -135,34 +135,34 @@
   <h2>Compare</h2>
   <a href="#industry">How Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
 <main>
   <section id="exec-summary">
     <h2>Executive Summary</h2>
-    <p class="lead">Level 11 makes Ferrum a shared cache in the RFC 9111 sense: it sits between many clients and an origin, so every rule the protocol writes for <em>shared</em> caches (<code>private</code>, <code>s-maxage</code>) applies to us specifically.</p>
+    <p class="lead">The caching part makes Ferrum a shared cache in the RFC 9111 sense: it sits between many clients and an origin, so every rule the protocol writes for <em>shared</em> caches (<code>private</code>, <code>s-maxage</code>) applies to us specifically.</p>
     <p>The <strong>store</strong> (<code>cache.rs</code>) is 16 <code>Mutex&lt;Shard&gt;</code> shards, each a <code>HashMap&lt;Key, Entry&gt;</code> with a running byte total. It is <strong>doubly bounded</strong> — <code>--cache-max-bytes</code> (default 64&nbsp;MB, the real bound because bodies dominate) and <code>--cache-max-entries</code> (default 4096, a metadata bound so a million tiny responses can't balloon the map). Recency is <strong>approximate</strong>: each entry carries a <code>last_used</code> <code>Instant</code>; on an insert that overflows a bound, the shard scans <em>itself</em> for the oldest and evicts. That is <em>not</em> the textbook O(1) linked-list LRU — which is "famously miserable" in safe Rust because aliasing-plus-mutation is exactly what the borrow checker rejects (and rightly: LRU aliasing bugs are real CVEs in C caches). TTL is <strong>lazy</strong> (checked on lookup, no sweeper task), and bodies are <code>Arc&lt;[u8]&gt;</code> so a hit is a refcount bump and an entry evicted mid-stream stays alive until the response finishes.</p>
     <p>The <strong>semantics</strong> half is pure functions over head structs: GET-only, status 200/301/404, hard <code>no</code> on request <code>Authorization</code> and response <code>Set-Cookie</code>, <code>s-maxage</code> beats <code>max-age</code> for a shared cache, <code>no-cache</code> means <em>store but always revalidate</em> while <code>no-store</code> means <em>never write</em>, <code>private</code> means a shared cache must not, <code>Vary</code> becomes a two-step keyed lookup with a tiny index entry, <code>Vary: *</code> is uncacheable, and the route's default TTL applies <em>only</em> when the response carries a validator.</p>
-    <p>The <strong>cache key</strong> is the level's one dangerous decision: route index + pre-rewrite host/target + each Vary header's value, stored in full and compared by struct equality so a hash collision degrades to a <em>miss</em>, never to another user's data. A <code>KeyInput</code> snapshot is taken before Level 5 rewrites the live head, because the cache is consulted twice per exchange.</p>
+    <p>The <strong>cache key</strong> is the part's one dangerous decision: route index + pre-rewrite host/target + each Vary header's value, stored in full and compared by struct equality so a hash collision degrades to a <em>miss</em>, never to another user's data. A <code>KeyInput</code> snapshot is taken before the proxy headers part rewrites the live head, because the cache is consulted twice per exchange.</p>
     <p>Lookup runs <strong>after</strong> the middleware chain (a 401'd client gets no cache read) and <strong>instead of</strong> the balancer lease on a hit (no socket, no breaker traffic). Both <strong>revalidation legs</strong> ship: proxy&rarr;origin conditional requests (a 304 re-stamps and serves, <code>X-Cache: REVALIDATED</code>) and client&rarr;proxy conditionals (client's <code>If-None-Match</code> &rarr; 304 with no body). A <code>TeeWriter</code> captures streamed bodies relay-first, capturing only what the wire accepted, and silently cancels the store on overflow. Unsafe methods invalidate per RFC&nbsp;9111 §4.4. <strong>250 unit tests</strong> (230 kept green, +20) and 13 live checks, all green.</p>
   </section>
 
   <section id="big-picture">
     <h2>The Big Picture</h2>
     <p class="lead">Caching is the one stage in the pipeline that can <em>short-circuit</em> everything downstream of it. On a fresh hit, the request never reaches the load balancer, never opens a backend socket, never touches a circuit breaker — the whole right-hand side of the pipeline goes dark.</p>
-    <p>The lookup is deliberately placed <strong>after</strong> the middleware chain and <strong>before</strong> the balancer lease. That ordering is the design: a cached response must never bypass auth or rate limiting (so the chain runs first), but a hit must skip the backend entirely (so the lease is what it replaces). The highlighted stage below is where this level lives.</p>
+    <p>The lookup is deliberately placed <strong>after</strong> the middleware chain and <strong>before</strong> the balancer lease. That ordering is the design: a cached response must never bypass auth or rate limiting (so the chain runs first), but a hit must skip the backend entirely (so the lease is what it replaces). The highlighted stage below is where this part lives.</p>
     <figure>
 <pre class="mermaid">
 flowchart TD
-  C["Client request"] --> ACC["Accept + parse head (L1)"]
-  ACC --> RT["Route match (L2) — route index + cache_ttl"]
-  RT --> MW["Middleware chain (L6): auth, rate limit, request-id"]
-  MW --> LK{"THIS LEVEL: cache lookup<br/>(after MW, before lease)"}
+  C["Client request"] --> ACC["Accept + parse head (core networking)"]
+  ACC --> RT["Route match (routing) — route index + cache_ttl"]
+  RT --> MW["Middleware chain (middleware): auth, rate limit, request-id"]
+  MW --> LK{"THIS PART: cache lookup<br/>(after MW, before lease)"}
   LK -->|"fresh HIT"| SC["serve_cached: build head from Entry,<br/>run client-leg pipeline — NO backend"]
   LK -->|"stale + validator"| REV["forward with If-None-Match /<br/>If-Modified-Since"]
-  LK -->|"MISS"| LEASE["Balancer lease (L3) + breaker (L4)"]
+  LK -->|"MISS"| LEASE["Balancer lease (load balancing) + breaker (health checks)"]
   REV --> LEASE
   LEASE --> ORI["Origin exchange"]
   ORI -->|"304"| RESTAMP["restamp entry, serve body<br/>X-Cache: REVALIDATED"]
@@ -171,7 +171,7 @@ flowchart TD
   RESTAMP --> OUT
   TEE --> OUT
 </pre>
-    <figcaption>The request path with Level 11 highlighted. A fresh hit exits at <code>serve_cached</code> without ever reaching the lease; a stale-with-validator entry turns the outbound request conditional; a miss stores via the tee on the way back.</figcaption>
+    <figcaption>The request path with the caching part highlighted. A fresh hit exits at <code>serve_cached</code> without ever reaching the lease; a stale-with-validator entry turns the outbound request conditional; a miss stores via the tee on the way back.</figcaption>
     </figure>
     <div class="callout analogy"><strong>Analogy:</strong> a shared cache is the concierge desk in a big office building. When a courier asks for "the Q3 report for the 14th floor," the concierge who already has a fresh copy hands it over without calling upstairs (a hit — no backend). If the copy might be stale, the concierge phones up and asks "still the same version?" — a five-second call, not a re-delivery (revalidation). The one thing the concierge must <em>never</em> do is hand a personalized, signed-for envelope (an <code>Authorization</code>ed or <code>Set-Cookie</code>'d response) to the next person who asks — that is the whole reason the desk has strict rules about what it will keep a copy of.</div>
   </section>
@@ -183,7 +183,7 @@ flowchart TD
     <article class="concept">
       <h3>Why NOT the O(1) linked-list LRU</h3>
       <p>The textbook cache is a hash map into a doubly-linked recency list: O(1) to look up, O(1) to move-to-front on a hit, O(1) to evict the tail. In C it is a rite of passage. In <strong>safe Rust it is famously miserable</strong> — a doubly-linked list is aliasing (every node points at its neighbours) plus mutation (splicing a node moves those pointers), which is precisely the pattern the borrow checker rejects. And it is <em>right</em> to reject it: LRU splice bugs — use-after-free when a node is evicted while another path holds it — are real CVEs in C caches.</p>
-      <p>The alternatives are an index arena (a <code>Vec&lt;Node&gt;</code> with integer "pointers", correct but a second allocator to hand-maintain), a dependency (against the course's zero-deps rule), or what concurrent production caches actually do: <strong>shard the map and accept approximate recency</strong>. Ferrum takes the third. It is Level 6's 16-shard rate-limiter idiom with a bigger value type, so the codebase already contains the pattern.</p>
+      <p>The alternatives are an index arena (a <code>Vec&lt;Node&gt;</code> with integer "pointers", correct but a second allocator to hand-maintain), a dependency (against the course's zero-deps rule), or what concurrent production caches actually do: <strong>shard the map and accept approximate recency</strong>. Ferrum takes the third. It is the middleware part's 16-shard rate-limiter idiom with a bigger value type, so the codebase already contains the pattern.</p>
       <div class="callout"><strong>The cost accounting, stated plainly.</strong> Approximate-LRU eviction scans one shard for the entry with the oldest <code>last_used</code> — <strong>O(shard)</strong>, but <em>only on the insert-when-full path</em>. The hit path pays one hash, one short lock, one <code>Instant</code> store — the same as any hash map. A true O(1) recency list would optimize a path already measured in nanoseconds, at the cost of <code>unsafe</code> or an arena nobody asked for. The doc comment in <code>cache.rs</code> says exactly this.</div>
     </article>
 
@@ -194,7 +194,7 @@ flowchart TD
         <li><strong><code>max_bytes_per_shard</code></strong> — the <em>real</em> bound; bodies dominate memory. Default 64&nbsp;MB total &rarr; 4&nbsp;MB/shard.</li>
         <li><strong><code>max_entries_per_shard</code></strong> — a <em>metadata</em> bound so a flood of 10-byte responses can't balloon the map itself. Default 4096 total &rarr; 256/shard.</li>
       </ul>
-      <p>The discipline matches every lock since Level 6: a plain <code>fn</code>, a lock scope of a few lines, <strong>never held across an <code>.await</code></strong> (compiler-enforced, per Level 9's audit). The <code>probe</code>, <code>insert</code>, <code>restamp</code>, and <code>invalidate</code> methods each take the shard lock, do their map work, and drop it before anything can suspend.</p>
+      <p>The discipline matches every lock since a plain <code>fn</code>, a lock scope of a few lines, <strong>never held across an <code>.await</code></strong> (compiler-enforced, per the OS internals part's audit). The <code>probe</code>, <code>insert</code>, <code>restamp</code>, and <code>invalidate</code> methods each take the shard lock, do their map work, and drop it before anything can suspend.</p>
       <pre><code>// cache.rs — eviction scans THIS shard only, oldest last_used first
 while !shard.map.is_empty()
     &amp;&amp; (shard.bytes + new_cost &gt; self.max_bytes_per_shard
@@ -210,7 +210,7 @@ while !shard.map.is_empty()
 
     <article class="concept">
       <h3>Lazy TTL: no sweeper task</h3>
-      <p>Expiry is checked <strong>on lookup</strong>, via <code>Entry::is_fresh(now)</code> = <code>now.duration_since(stored_at) &lt; ttl</code>. There is <em>no</em> background sweeper. Level 9 counted exactly three spawn sites in the whole proxy; a sweeper would be a fourth, buying memory reclamation a few seconds earlier than the next insert-eviction would anyway.</p>
+      <p>Expiry is checked <strong>on lookup</strong>, via <code>Entry::is_fresh(now)</code> = <code>now.duration_since(stored_at) &lt; ttl</code>. There is <em>no</em> background sweeper. The OS internals part counted exactly three spawn sites in the whole proxy; a sweeper would be a fourth, buying memory reclamation a few seconds earlier than the next insert-eviction would anyway.</p>
       <p>More importantly, <strong>an expired entry is not garbage</strong>. If it carries a validator (<code>ETag</code> or <code>Last-Modified</code>), it is a <em>revalidation candidate</em> — worth keeping precisely because a 304 re-stamps it without re-transferring the body. So on lookup an expired entry splits: <em>with</em> a validator &rarr; <code>Lookup::Stale</code>; <em>without</em> &rarr; treated as a miss and eagerly removed right there (freeing its bytes immediately rather than at the next eviction scan).</p>
     </article>
 
@@ -314,7 +314,7 @@ let ttl = match s_maxage.or(max_age) {
 
   <section id="key">
     <h2>The Cache Key: the dangerous decision</h2>
-    <p class="lead">The KB names the cache key "the worst bug class in this level" — worse than any crash, because getting it wrong is how a shared cache <em>leaks one user's data to another</em>. Every field of <code>Key</code>, and every casing rule, IS a security argument.</p>
+    <p class="lead">The KB names the cache key "the worst bug class in this part" — worse than any crash, because getting it wrong is how a shared cache <em>leaks one user's data to another</em>. Every field of <code>Key</code>, and every casing rule, IS a security argument.</p>
 
     <article class="concept">
       <h3>What is in the key, and why each field</h3>
@@ -329,7 +329,7 @@ pub struct Key {
 }</code></pre>
       <ul>
         <li><strong>Route index</strong> — two routes can rewrite the same client target into different backend requests; their entries must never mix.</li>
-        <li><strong>Pre-rewrite host + target</strong> — keyed on <em>what the client asked for</em>, captured before Level 5 rewrites either. Keying on post-rewrite values would merge distinct client resources that happen to rewrite to one backend path.</li>
+        <li><strong>Pre-rewrite host + target</strong> — keyed on <em>what the client asked for</em>, captured before the proxy headers part rewrites either. Keying on post-rewrite values would merge distinct client resources that happen to rewrite to one backend path.</li>
         <li><strong>Host: port-stripped, lowercased</strong> — host comparison is case-insensitive; <code>EXAMPLE.com</code> and <code>example.com</code> are one resource. (Verified by test <code>hosts_do_not_share_entries_and_host_is_case_insensitive</code>.)</li>
         <li><strong>Vary values: names lowercased (case-insensitive lookup), values verbatim (case-sensitive), names sorted</strong> — wire order of headers must not split one variant into two entries.</li>
       </ul>
@@ -343,7 +343,7 @@ pub struct Key {
 
     <article class="concept">
       <h3>Why <code>KeyInput</code> is a snapshot</h3>
-      <p>The cache is consulted <strong>twice per exchange</strong>: a lookup <em>before</em> the Level 5 rewrite, and a store/restamp <em>after</em> the response returns. Between those two moments the live <code>RequestHead</code> is <em>mutated in place</em> — target stripped, Host clobbered, headers injected. Keying on the mutated head at store time would silently change what "the same resource" means between the two consultations.</p>
+      <p>The cache is consulted <strong>twice per exchange</strong>: a lookup <em>before</em> the proxy headers part rewrite, and a store/restamp <em>after</em> the response returns. Between those two moments the live <code>RequestHead</code> is <em>mutated in place</em> — target stripped, Host clobbered, headers injected. Keying on the mutated head at store time would silently change what "the same resource" means between the two consultations.</p>
       <p><code>KeyInput</code> is the fix: a cheap struct capturing <code>route</code>, <code>method</code>, the pre-rewrite <code>host</code>, <code>target</code>, and a copy of the request <code>headers</code>, taken once via <code>KeyInput::from_request</code> on caching routes only. <code>Key::build(&amp;input, &amp;vary_names)</code> then produces the same key at lookup and at store — the head can be rewritten in between, and the key does not care.</p>
       <div class="callout warn"><strong>Note on the returned key.</strong> <code>Lookup::Stale</code> carries the <em>key it was found with</em>. By the time a 304 comes back and <code>restamp</code> runs, the live head has been rewritten and can no longer rebuild that key — so the entry can only be found again by the key <code>Stale</code> captured. This is the same "snapshot because the live head moves" reasoning, one layer deeper.</div>
     </article>
@@ -355,14 +355,14 @@ pub struct Key {
 
     <article class="concept">
       <h3>After middleware — a 401'd client gets no cache read</h3>
-      <p>The lookup lives <em>after</em> the Level 6 middleware chain has run (auth, rate limiting, request-id). A cached response must <strong>never</strong> bypass those. If the lookup ran <em>before</em> the chain, a client blocked by auth or throttled by the rate limiter could still be served a cached body — the cache would neuter the very middleware protecting the resource. So a 401'd or 429'd client never reaches the cache read at all.</p>
+      <p>The lookup lives <em>after</em> the middleware part middleware chain has run (auth, rate limiting, request-id). A cached response must <strong>never</strong> bypass those. If the lookup ran <em>before</em> the chain, a client blocked by auth or throttled by the rate limiter could still be served a cached body — the cache would neuter the very middleware protecting the resource. So a 401'd or 429'd client never reaches the cache read at all.</p>
       <div class="callout warn"><strong>This is different from the <code>Authorization</code> gate.</strong> The <code>Authorization</code> request-header gate (in <code>request_is_cacheable</code>) is about <em>storage safety</em> — never keep or serve a copy of a per-user authorized response. The after-middleware placement is about <em>access control</em> — never let a cache hit skip a policy check. A resource can be publicly cacheable yet still rate-limited; only the placement rule catches that.</div>
     </article>
 
     <article class="concept">
       <h3>Instead of the lease — the shield goes dark on a hit</h3>
-      <p>A fresh hit calls <code>serve_cached</code> and returns without ever taking a balancer lease. That means, on a hit, three pieces of Level 3/4 machinery <strong>never see the request</strong>: no backend socket is opened, no circuit-breaker traffic is recorded, no inflight/least-connections count moves. This is the cache <em>as a shield</em> — the backend is protected from load it never learns about.</p>
-      <p>The hit then runs the <strong>same client-leg pipeline</strong> as a forwarded response: middleware response phase (request-id, logging), Level 5 <code>apply_response</code> rules, the framing/Connection block. Cached and forwarded responses are indistinguishable to everything downstream <em>except</em> for the <code>X-Cache</code> and <code>Age</code> headers — and those are set <strong>before</strong> the chain/L5 passes, so an operator's explicit response rule keeps the last word (Level 5's ordering principle, appearing a third time).</p>
+      <p>A fresh hit calls <code>serve_cached</code> and returns without ever taking a balancer lease. That means, on a hit, three pieces of the load balancing part/4 machinery <strong>never see the request</strong>: no backend socket is opened, no circuit-breaker traffic is recorded, no inflight/least-connections count moves. This is the cache <em>as a shield</em> — the backend is protected from load it never learns about.</p>
+      <p>The hit then runs the <strong>same client-leg pipeline</strong> as a forwarded response: middleware response phase (request-id, logging), the proxy headers part <code>apply_response</code> rules, the framing/Connection block. Cached and forwarded responses are indistinguishable to everything downstream <em>except</em> for the <code>X-Cache</code> and <code>Age</code> headers — and those are set <strong>before</strong> the chain/proxy headers passes, so an operator's explicit response rule keeps the last word (the proxy headers part's ordering principle, appearing a third time).</p>
       <pre><code>// proxy.rs serve_one — the lookup, after the middleware chain
 if let Some(default_ttl) = route.cache_ttl {
     let (req_no_store, req_no_cache) = cache::request_cache_control(&amp;req);
@@ -383,7 +383,7 @@ if let Some(default_ttl) = route.cache_ttl {
     <article class="concept">
       <h3>What is stored: the origin's response, not the client's</h3>
       <p>The entry captures the <strong>origin's</strong> response — snapshotted after <code>strip_hop_by_hop(resp)</code> but <em>before</em> the client-leg mutations. Hop-by-hop headers (<code>Connection</code>, <code>Transfer-Encoding</code>) are connection-specific by definition; the client-leg headers describe <em>this</em> client's connection, not the resource. Storing either would poison the next client with the wrong connection semantics.</p>
-      <div class="callout"><strong>The one gap found live and fixed.</strong> A miss on a caching route originally carried <em>no</em> <code>X-Cache</code> header, making a caching route's miss indistinguishable from an uncached route. <code>X-Cache: MISS</code> is now set on the forwarded path — <em>after</em> the cache snapshot (the stored entry must stay free of per-exchange annotations) and <em>before</em> the chain/L5 passes.</div>
+      <div class="callout"><strong>The one gap found live and fixed.</strong> A miss on a caching route originally carried <em>no</em> <code>X-Cache</code> header, making a caching route's miss indistinguishable from an uncached route. <code>X-Cache: MISS</code> is now set on the forwarded path — <em>after</em> the cache snapshot (the stored entry must stay free of per-exchange annotations) and <em>before</em> the chain/proxy headers passes.</div>
     </article>
   </section>
 
@@ -428,7 +428,7 @@ flowchart TD
 
   <section id="tee">
     <h2>The Body Tee</h2>
-    <p class="lead">The cache must capture streamed response bodies <em>without</em> breaking Level 1's flat-memory guarantee (every byte touched once, no unbounded buffering). <code>TeeWriter</code> is the answer: a thin <code>AsyncWrite</code> wrapper around the client sink that captures a copy as it relays.</p>
+    <p class="lead">The cache must capture streamed response bodies <em>without</em> breaking the core networking part's flat-memory guarantee (every byte touched once, no unbounded buffering). <code>TeeWriter</code> is the answer: a thin <code>AsyncWrite</code> wrapper around the client sink that captures a copy as it relays.</p>
 
     <article class="concept">
       <h3>Relay first, capture what was accepted</h3>
@@ -454,25 +454,25 @@ match Pin::new(&amp;mut *me.inner).poll_write(cx, data) {
     <article class="concept">
       <h3>Overflow cancels the store silently</h3>
       <p>If the captured buffer would exceed <code>--cache-max-body</code> mid-stream, the tee sets an <code>overflow</code> flag, drops the buffer eagerly, and <strong>keeps relaying</strong>. The client's transfer is completely unaffected — it never learns the store was abandoned. Overflow <em>cancels</em> the store rather than <em>erroring the exchange</em> because a cache must fail open: the request is already succeeding for the client, and "too big to cache" is not a reason to break a working response.</p>
-      <p>This is the level-wide stance: cache full, oversized body, poisoned shard mutex — <strong>every cache decision fails open</strong>. The request proceeds uncached and only the metrics see it.</p>
+      <p>This is the part-wide stance: cache full, oversized body, poisoned shard mutex — <strong>every cache decision fails open</strong>. The request proceeds uncached and only the metrics see it.</p>
     </article>
   </section>
 
   <section id="invalidation">
     <h2>Invalidation &amp; Observability</h2>
-    <p class="lead">Two smaller pieces close the level: RFC 9111 §4.4 invalidation for write-through correctness, and the Level 10 observability surfaces the cache pays forward into.</p>
+    <p class="lead">Two smaller pieces close the part: RFC 9111 §4.4 invalidation for write-through correctness, and the observability part observability surfaces the cache pays forward into.</p>
 
     <article class="concept">
       <h3>Unsafe-method invalidation (RFC 9111 §4.4)</h3>
       <p>A <strong>non-error</strong> (2xx/3xx) response to an unsafe method (POST/PUT/DELETE/PATCH) through a caching route removes <em>every</em> variant of that URI's cached GET entry — all Vary variants and the index. <code>Cache::invalidate(route, host, target)</code> scans all shards for keys matching route + host + target + <code>method == "GET"</code> and removes them, counting each.</p>
       <p>This buys write-through correctness for the common CRUD shape: <em>update-then-read sees the update</em>. Live-verified as <code>HIT</code> &rarr; POST &rarr; <code>MISS</code> with a fresh origin hit.</p>
-      <div class="callout warn"><strong>Why the next GET is a MISS, not a fresh entry.</strong> Invalidation <em>removes</em> the entry; the POST response itself does not <em>refresh</em> the cache. The POST response is the answer to a <em>different</em> request (a POST, not a GET) — caching its body under the GET key would violate the RFC's method-keyed model and could serve a mutation's response to a reader. Correct behavior is: forget what you knew, re-fetch on the next read. No admin purge endpoint this level — a real purge API belongs with Level 12's config story.</div>
+      <div class="callout warn"><strong>Why the next GET is a MISS, not a fresh entry.</strong> Invalidation <em>removes</em> the entry; the POST response itself does not <em>refresh</em> the cache. The POST response is the answer to a <em>different</em> request (a POST, not a GET) — caching its body under the GET key would violate the RFC's method-keyed model and could serve a mutation's response to a reader. Correct behavior is: forget what you knew, re-fetch on the next read. No admin purge endpoint this part — a real purge API belongs with the production features part's config story.</div>
     </article>
 
     <article class="concept">
-      <h3>Observability: L10 pays forward</h3>
+      <h3>Observability: Observability pays forward</h3>
       <ul>
-        <li><strong>Metrics:</strong> one counter family, <code>ferrum_cache_events_total{result="hit"|"miss"|"revalidated"|"stored"|"evicted"|"invalidated"}</code>, rendered by <code>Cache::render_prometheus</code> inside <code>cache.rs</code> itself and <em>appended</em> to the Level 10 exposition by the admin listener — one scrape, one document. Same no-alloc discipline: fixed label set, atomics, zero-value series elided.</li>
+        <li><strong>Metrics:</strong> one counter family, <code>ferrum_cache_events_total{result="hit"|"miss"|"revalidated"|"stored"|"evicted"|"invalidated"}</code>, rendered by <code>Cache::render_prometheus</code> inside <code>cache.rs</code> itself and <em>appended</em> to the observability part exposition by the admin listener — one scrape, one document. Same no-alloc discipline: fixed label set, atomics, zero-value series elided.</li>
         <li><strong>Response headers:</strong> <code>X-Cache: HIT|MISS|REVALIDATED</code> on cached routes; <code>Age</code> on hits (seconds since <code>stored_at</code>), per RFC.</li>
         <li><strong>Access log:</strong> a <code>"cache"</code> field (<code>middleware/mod.rs</code> <code>ctx.cache: Option&lt;&amp;'static str&gt;</code>) &rarr; <code>"hit"|"miss"|"revalidated"|null</code> (null = route not cached / request not cacheable).</li>
       </ul>
@@ -481,14 +481,14 @@ match Pin::new(&amp;mut *me.inner).poll_write(cx, data) {
 
   <section id="debt">
     <h2>Recorded Debt</h2>
-    <p class="lead">Some things were deliberately left out — recorded, not forgotten, so the quiz can ask about them. The largest is stampede defense.</p>
+    <p class="lead">Some things were deliberately left out — recorded, not forgotten, so the questions can ask about them. The largest is stampede defense.</p>
 
     <article class="concept">
-      <h3>No stampede defenses (the level's known debt)</h3>
+      <h3>No stampede defenses (the part's known debt)</h3>
       <p>When a popular entry expires, every concurrent request for it misses at once and all of them stampede the origin — the <strong>dog-pile</strong>. Ferrum ships no defense against this. The three classic mitigations are all out of scope:</p>
       <div class="grid3">
-        <div class="card"><span class="tag adv">debt</span><h4>Coalescing / singleflight</h4><p>Let one request fetch while the other 999 wait on the result. The KB calls this "a lovely exercise" — and a <em>second</em> synchronization design on top of a level that already has one. Its own lesson.</p></div>
-        <div class="card"><span class="tag adv">debt</span><h4>stale-while-revalidate</h4><p>Serve the stale copy immediately while revalidating in the background. Needs a background spawn (the fourth site L9 was avoiding).</p></div>
+        <div class="card"><span class="tag adv">debt</span><h4>Coalescing / singleflight</h4><p>Let one request fetch while the other 999 wait on the result. The KB calls this "a lovely exercise" — and a <em>second</em> synchronization design on top of a part that already has one. Its own lesson.</p></div>
+        <div class="card"><span class="tag adv">debt</span><h4>stale-while-revalidate</h4><p>Serve the stale copy immediately while revalidating in the background. Needs a background spawn (the fourth site OS internals was avoiding).</p></div>
         <div class="card"><span class="tag adv">debt</span><h4>TTL jitter</h4><p>Randomize expiries so a batch stored together doesn't all expire together. Cheap, but pointless without one of the above.</p></div>
       </div>
       <p>Also out: disk persistence (memory only — a restart is a cold cache, correct for a teaching proxy and most edges), <code>stale-if-error</code>, range requests, and <code>Warning</code> headers (YAGNI). A revalidation against a dead backend follows the existing connect-retry/breaker path and, with no <code>stale-if-error</code>, the client gets the same 502 an uncached request would — the stale entry is <em>not</em> served.</p>
@@ -497,13 +497,13 @@ match Pin::new(&amp;mut *me.inner).poll_write(cx, data) {
 
   <section id="code-map">
     <h2>Code Map</h2>
-    <p class="lead">Files this level added or changed, verified against <code>rproxy/src/</code>.</p>
+    <p class="lead">Files this part added or changed, verified against <code>rproxy/src/</code>.</p>
     <table>
       <thead><tr><th>File · unit</th><th>Responsibility</th></tr></thead>
       <tbody>
         <tr><td><code>cache.rs</code> — Section 1 (storage)</td><td>New file. <code>Cache</code> (16 <code>Mutex&lt;Shard&gt;</code>), <code>Shard</code>, <code>Entry</code>, <code>Key</code>, <code>CachedResponse</code>, <code>CacheStats</code>. Sharded approximate-LRU + lazy TTL store; <code>lookup</code>/<code>probe</code>/<code>store</code>/<code>insert</code>/<code>restamp</code>/<code>invalidate</code>. Knows no HTTP.</td></tr>
         <tr><td><code>cache.rs</code> — Section 2 (semantics)</td><td>Pure functions: <code>KeyInput</code>/<code>Key::build</code>, <code>request_is_cacheable</code>, <code>request_cache_control</code>, <code>freshness_from_headers</code>, <code>ttl_from_304</code>, <code>etag_matches</code>, <code>validators</code>, <code>not_modified_head</code>. Knows no locking.</td></tr>
-        <tr><td><code>cache.rs</code> — <code>render_prometheus</code></td><td>Emits the <code>ferrum_cache_events_total</code> counter family for the admin listener to append to the L10 exposition.</td></tr>
+        <tr><td><code>cache.rs</code> — <code>render_prometheus</code></td><td>Emits the <code>ferrum_cache_events_total</code> counter family for the admin listener to append to the observability exposition.</td></tr>
         <tr><td><code>proxy.rs</code> — <code>serve_one</code> (edit)</td><td>Lookup after middleware / instead of lease; the <code>cache_plan</code>, <code>revalidate</code>, <code>store_plan</code> flow; <code>X-Cache</code>/<code>Age</code> stamping; invalidation call on unsafe methods.</td></tr>
         <tr><td><code>proxy.rs</code> — <code>serve_cached</code> (new)</td><td>Answers a request from the cache: drains the request body, answers a client conditional with 304, else builds a head from the <code>Entry</code> and runs the normal client-leg pipeline.</td></tr>
         <tr><td><code>proxy.rs</code> — <code>TeeWriter</code> (new)</td><td><code>AsyncWrite</code> wrapper capturing the streamed body relay-first, capping at <code>--cache-max-body</code>, overflow cancels the store.</td></tr>
@@ -567,43 +567,43 @@ match Pin::new(&amp;mut *me.inner).poll_write(cx, data) {
           <td><code>mod_cache</code> honors invalidation.</td>
           <td>Limited.</td>
           <td>Filter-dependent.</td>
-          <td>RFC 9111 §4.4 unsafe-method invalidation only; no purge API this level.</td>
+          <td>RFC 9111 §4.4 unsafe-method invalidation only; no purge API this part.</td>
         </tr>
       </tbody>
     </table>
-    <div class="callout"><strong>The honest trade-off.</strong> Ferrum's cache is a faithful teaching implementation of RFC 9111's <em>semantics</em> — the confusables (<code>no-cache</code> vs <code>no-store</code>, <code>private</code>, <code>s-maxage</code>), the Vary two-step, both revalidation legs, and the security-critical key are all correct. Where it is deliberately crude next to production caches: it is <strong>memory-only</strong> (nginx and httpd survive a restart with a warm disk cache; Ferrum does not), its eviction is an <strong>O(shard) scan</strong> rather than an O(1) recency structure (fine at 64&nbsp;MB, would not scale to a multi-GB edge cache), and it ships <strong>no stampede defense at all</strong> — the one gap that bites hardest under real load, and the one the KB most wants Vessey to be able to design from first principles (see the last quiz question). It is a shared cache you could read end to end in an afternoon, which is the point.</div>
+    <div class="callout"><strong>The honest trade-off.</strong> Ferrum's cache is a faithful teaching implementation of RFC 9111's <em>semantics</em> — the confusables (<code>no-cache</code> vs <code>no-store</code>, <code>private</code>, <code>s-maxage</code>), the Vary two-step, both revalidation legs, and the security-critical key are all correct. Where it is deliberately crude next to production caches: it is <strong>memory-only</strong> (nginx and httpd survive a restart with a warm disk cache; Ferrum does not), its eviction is an <strong>O(shard) scan</strong> rather than an O(1) recency structure (fine at 64&nbsp;MB, would not scale to a multi-GB edge cache), and it ships <strong>no stampede defense at all</strong> — the one gap that bites hardest under real load, and the one the KB most wants the reader to be able to design from first principles (see the last question). It is a shared cache you could read end to end in an afternoon, which is the point.</div>
   </section>
 
   <section id="quiz">
-    <h2>Quiz</h2>
-    <p class="lead">Copied verbatim from <code>PROGRESS.md</code> &sect; "Level 11 quiz — Vessey to answer before Level 12". Answers are Vessey's to write.</p>
+    <h2>Questions</h2>
+    <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
     <div class="qa"><ol>
-      <li><p class="q">The KB calls the cache key "the worst bug class in this level." Walk through what happens, request by request, if the key omits (a) the Vary values, (b) the route index, (c) the original pre-rewrite target. Which of the three leaks one user's data to another?</p></li>
+      <li><p class="q">The KB calls the cache key "the worst bug class in this part." Walk through what happens, request by request, if the key omits (a) the Vary values, (b) the route index, (c) the original pre-rewrite target. Which of the three leaks one user's data to another?</p></li>
       <li><p class="q">Why does the lookup compare full key structs when the hash already picked the shard? What exactly goes wrong if two different keys hash identically and the code trusts the hash?</p></li>
       <li><p class="q"><code>no-cache</code> and <code>no-store</code> differ by one word and by everything. What does each direct this cache to do, and how does the code express "store but revalidate before every use" without a special case in the lookup path?</p></li>
       <li><p class="q">Why does <code>s-maxage</code> override <code>max-age</code> for Ferrum but not for a browser? What kind of cache is each directive addressed to?</p></li>
       <li><p class="q">The route's <code>;cache=SECS</code> default TTL applies only when the response carries a validator. What could a validator-less response with invented freshness do that a validated one cannot, and why is that asymmetry worth a rule?</p></li>
       <li><p class="q">Vary lookup takes two probes. What does the first probe's entry store for a varying resource, why can't the caller build the right key in one step, and what happens to a request whose named header is absent?</p></li>
-      <li><p class="q">A fresh hit skips the balancer lease entirely. Name three distinct pieces of L3/L4 machinery that consequently never see the request, and argue in each case whether that blindness is correct.</p></li>
-      <li><p class="q">The cache lookup runs AFTER the middleware chain. What specific attack works if it runs before? Which L6 middleware would it neuter, and how is that different from the <code>Authorization</code> request-header gate?</p></li>
+      <li><p class="q">A fresh hit skips the balancer lease entirely. Name three distinct pieces of load balancing / health checks machinery that consequently never see the request, and argue in each case whether that blindness is correct.</p></li>
+      <li><p class="q">The cache lookup runs AFTER the middleware chain. What specific attack works if it runs before? Which middleware middleware would it neuter, and how is that different from the <code>Authorization</code> request-header gate?</p></li>
       <li><p class="q">Proxy&rarr;origin revalidation replaced the client's own If-None-Match with the cache's validator. Where did the client's conditional go, and how does the client still get its 304 when its validator matches? Trace both the fresh-hit and the revalidated-stale paths.</p></li>
       <li><p class="q"><code>TeeWriter</code> captures "only what the inner sink actually accepted." What corruption does that clause prevent, and why does overflow cancel the store instead of erroring the exchange?</p></li>
-      <li><p class="q">The stored entry snapshots headers after <code>strip_hop_by_hop</code> but before the middleware response phase, L5 response rules, and the framing block. For each of the three, give a concrete header that would be wrong in the cache if the snapshot moved after it.</p></li>
+      <li><p class="q">The stored entry snapshots headers after <code>strip_hop_by_hop</code> but before the middleware response phase, proxy headers response rules, and the framing block. For each of the three, give a concrete header that would be wrong in the cache if the snapshot moved after it.</p></li>
       <li><p class="q">POST-invalidation removes the entry but the next GET is a MISS, not a fresh entry. Why doesn't the POST response itself refresh the cache, and what RFC-shaped assumption would that violate?</p></li>
       <li><p class="q">Eviction scans the shard for the oldest <code>last_used</code> instead of keeping a recency list. State the exact asymptotic costs of both designs on the hit path and the insert-when-full path, and the argument for paying the scan here.</p></li>
-      <li><p class="q">The level ships with no stampede defense. Describe the dog-pile scenario concretely (numbers welcome), then sketch how request coalescing would fit THIS codebase — which type would own the in-flight map, and what Tokio primitive would the 999 waiters block on?</p></li>
+      <li><p class="q">The part ships with no stampede defense. Describe the dog-pile scenario concretely (numbers welcome), then sketch how request coalescing would fit THIS codebase — which type would own the in-flight map, and what Tokio primitive would the 999 waiters block on?</p></li>
     </ol></div>
   </section>
 
   <section id="cheatsheet">
     <h2>Cheat Sheet &amp; Glossary</h2>
-    <p class="lead">The level's numbers, flags, and defaults; then a small glossary of the vocabulary.</p>
+    <p class="lead">The part's numbers, flags, and defaults; then a small glossary of the vocabulary.</p>
 
     <h3>Numbers, flags &amp; defaults</h3>
     <table>
       <thead><tr><th>Name</th><th>Value / default</th><th>Meaning</th></tr></thead>
       <tbody>
-        <tr><td><code>SHARDS</code></td><td>16</td><td>Number of <code>Mutex&lt;Shard&gt;</code>; matches L6's rate-limiter shard count.</td></tr>
+        <tr><td><code>SHARDS</code></td><td>16</td><td>Number of <code>Mutex&lt;Shard&gt;</code>; matches the middleware part's rate-limiter shard count.</td></tr>
         <tr><td><code>--cache-max-bytes</code></td><td>64 MB (<code>DEFAULT_MAX_BYTES</code>)</td><td>Total byte budget; the real bound. Per shard = total/16 = 4 MB.</td></tr>
         <tr><td><code>--cache-max-entries</code></td><td>4096 (<code>DEFAULT_MAX_ENTRIES</code>)</td><td>Total entry budget; metadata bound. Per shard = 256.</td></tr>
         <tr><td><code>--cache-max-body</code></td><td>1 MB (<code>DEFAULT_MAX_BODY</code>)</td><td>Largest single body worth storing; enforced by the tee + at insert.</td></tr>
@@ -623,7 +623,7 @@ match Pin::new(&amp;mut *me.inner).poll_write(cx, data) {
       <tbody>
         <tr><td>Shared cache</td><td>A cache serving many clients from one origin (vs a browser's private cache). RFC 9111's <code>private</code>/<code>s-maxage</code> rules are written for exactly this — Ferrum is one.</td></tr>
         <tr><td>Approximate LRU</td><td>Recency tracked with a per-entry <code>last_used</code> timestamp and an O(shard) scan on eviction, instead of an exact O(1) recency list — trades a little accuracy for no <code>unsafe</code>.</td></tr>
-        <tr><td>Sharded locking</td><td>Splitting the map into N independently-locked shards so concurrent access rarely contends. L6's rate-limiter idiom, reused.</td></tr>
+        <tr><td>Sharded locking</td><td>Splitting the map into N independently-locked shards so concurrent access rarely contends. The middleware part's rate-limiter idiom, reused.</td></tr>
         <tr><td>Lazy TTL</td><td>Expiry checked on lookup rather than by a background sweeper; expired-with-validator entries survive as revalidation candidates.</td></tr>
         <tr><td>Vary-index entry</td><td>A tiny bodyless entry at the vary-less key that records which request headers a varying resource depends on, enabling the two-step lookup.</td></tr>
         <tr><td>Revalidation</td><td>Asking "still the same version?" with a conditional request (<code>If-None-Match</code>/<code>If-Modified-Since</code>) instead of re-transferring the body; a 304 answers "yes."</td></tr>
@@ -638,8 +638,8 @@ match Pin::new(&amp;mut *me.inner).poll_write(cx, data) {
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 11: Caching &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Claims verified against <code>rproxy/src/cache.rs</code>, <code>proxy.rs</code>, <code>router.rs</code>, <code>main.rs</code>, <code>middleware/mod.rs</code> and PROGRESS.md. Where ours is crude next to production caches, the page says so.</p>
+  <p>Ferrum KB &mdash; Caching</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

@@ -1,30 +1,26 @@
-# Level 7 — Performance: Design
+# Performance: Design
 
-**Date:** 2026-08-10
-**Course:** [Build.md](../../../Build.md) Level 7
-**Status:** approved, ready for implementation planning
-**Mode:** "I implement, you learn" — heavy in-code teaching comments, quiz at the end
 
 ## Goal
 
-Stop paying a fresh TCP handshake for every proxied request. Levels 1–6 close
+Stop paying a fresh TCP handshake for every proxied request. Core networking to middleware close
 the backend connection after every exchange — both `proxy.rs`'s framing block
-and its final comment say so explicitly ("Connection: close until Level 7
+and its final comment say so explicitly ("Connection: close until the performance part
 adds pooling"). That is correct but slow: at any real concurrency, every
 single request pays ~1 RTT to the backend before byte one, purely to set up a
 TCP connection that gets thrown away one response later.
 
-Level 7 closes that gap and, while doing so, fills two timeout holes the
+The performance part closes that gap and, while doing so, fills two timeout holes the
 knowledge base's own "every await gets a deadline" table shows are still
 open: there is no timeout on reading the backend's response head, and (once
 pooling exists) a pooled connection needs an idle bound so it doesn't outlive
 the backend's own patience and produce a mysterious reset on reuse.
 
-The eight Build.md items map onto: connection pooling (built), buffer reuse
+The eight items in the course outline map onto: connection pooling (built), buffer reuse
 (a consequence of pooling the right thing, not separate work), timeouts
 (two real gaps filled), Keep-Alive tuning (the pool's idle bound *is* the
 tuning knob), request pipelining (verified, not built — already correct
-since Level 1), and three items done as *explained, not implemented*:
+since core networking), and three items done as *explained, not implemented*:
 async worker model, zero-copy, memory pools beyond the connection pool, and
 lock contention (the pool's own sharding choice becomes the worked example).
 
@@ -40,8 +36,8 @@ lock contention (the pool's own sharding choice becomes the worked example).
   other buffer class has no identified need yet — building one without a
   measured allocator-pressure problem is exactly the guessing the KB warns
   against ("measure, don't guess").
-- **Async worker model as new code.** Level 1 already built
-  task-per-connection on Tokio. Level 7 documents *why* that design avoids
+- **Async worker model as new code.** the core networking part already built
+  task-per-connection on Tokio. The performance part documents *why* that design avoids
   C10K (vs. Nginx's process+epoll model); it does not change the model.
 - **Per-route or per-upstream pool tuning.** Pool max size, idle timeout, and
   the new backend response timeout are global CLI flags with one hardcoded
@@ -49,15 +45,15 @@ lock contention (the pool's own sharding choice becomes the worked example).
   per backend) or auth (genuinely different per route), no scenario in this
   project yet needs one backend pooled differently from another. Adding the
   override surface without a use case repeats the config-surface mistake
-  Level 6 deliberately avoided for rate-limit scoping.
+  The middleware part deliberately avoided for rate-limit scoping.
 - **A timeout on response *body* streaming.** Only the response *head* read
   gets a deadline (time-to-first-byte). Total-transfer time is
   size-and-route-dependent and stays unbounded, matching the KB's own framing
   of this timeout as protecting against "hung application code" up to first
   byte, not slow-but-alive transfers.
-- **TLS/mTLS backend connections.** Level 8's job; the pool stores plain
+- **TLS/mTLS backend connections.** the security and TLS part's job; the pool stores plain
   `TcpStream`s. (Generic-over-`AsyncRead + AsyncWrite` pooling is a documented
-  seam for Level 8 to widen, not built now.)
+  seam for the security and TLS part to widen, not built now.)
 
 ## Architecture
 
@@ -86,9 +82,9 @@ struct PooledConn {
 ```
 
 `std::sync::Mutex`, not `tokio::sync::Mutex` — the critical section is a
-`Vec::pop`/`push` with no `.await` inside, the same reasoning Level 6 used
+`Vec::pop`/`push` with no `.await` inside, the same reasoning the middleware part used
 for the rate limiter's shards. Sharding *by server* is, if anything, more
-natural here than Level 6's hash-based shards: it is already the unit of
+natural here than the middleware part's hash-based shards: it is already the unit of
 concurrency the balancer fans requests across, so contention on any one
 mutex falls as the pool count grows — this is the worked example for the
 KB's "shard the state" lock-contention lesson (see Observability below).
@@ -145,7 +141,7 @@ the body was fully consumed are not a next message to preserve; they are
 either backend misbehavior or an accounting bug in the framing logic, and
 either way must not be pooled forward. Pooling a connection with a
 non-empty buffer would hand the *next* checkout's `read_head` a mix of
-stale and fresh bytes — the exact connection-desync failure mode Level 1
+stale and fresh bytes — the exact connection-desync failure mode the core networking part
 closed for the client leg, now on the backend leg instead. `Conn`'s buffer
 fields are private and this check lives in the same module (`proxy.rs`), so
 no new public API is needed to read it.
@@ -176,7 +172,7 @@ pub fn take_conn(&self) -> Option<Conn<TcpStream>> {
 ```
 
 No background reaper task, no per-server timer — the same "nobody pays
-until somebody looks" principle as Level 6's lazy token-bucket refill. A
+until somebody looks" principle as the middleware part's lazy token-bucket refill. A
 connection that ages out is garbage the next `take_conn` walks past; it
 costs nothing while unused.
 
@@ -192,7 +188,7 @@ use:
 
 | Constant | Wraps | Default | On expiry |
 |---|---|---|---|
-| `BACKEND_RESPONSE_TIMEOUT` | `backend.read_head()` | 30s | 504 to the client, `lease.mark_failure()` (feeds the L4 breaker exactly like a connect failure) |
+| `BACKEND_RESPONSE_TIMEOUT` | `backend.read_head()` | 30s | 504 to the client, `lease.mark_failure()` (feeds the health checks breaker exactly like a connect failure) |
 | `POOL_IDLE_TIMEOUT` | (not a live `.await` — the lazy check above) | 60s | discard, try the next pooled connection |
 
 `BACKEND_RESPONSE_TIMEOUT` is the one genuinely new *behavior*: today a
@@ -221,7 +217,7 @@ override:**
 ## Data flow
 
 ```
-route match (L2/L3/L4/L6 chain) → pool pick → lease = upstream.pick(...)
+route match (routing / load balancing / health checks / middleware chain) → pool pick → lease = upstream.pick(...)
                                        │
                     ┌──────────────────┴──────────────────┐
                     │ lease.take_conn()                     │  NEW
@@ -229,12 +225,12 @@ route match (L2/L3/L4/L6 chain) → pool pick → lease = upstream.pick(...)
                     │   None       → TcpStream::connect(...)  │  (existing, timed, retried)
                     └──────────────────┬──────────────────┘
                                        ▼
-                    forward request head + stream body (unchanged, L1/L5/L6)
+                    forward request head + stream body (unchanged, core networking / proxy headers / middleware)
                                        ▼
                     tokio::time::timeout(BACKEND_RESPONSE_TIMEOUT,
                                           backend.read_head())            NEW
                                        ▼
-                    relay response head + stream body (unchanged, L1/L5/L6)
+                    relay response head + stream body (unchanged, core networking / proxy headers / middleware)
                                        ▼
         poolable = resp_framing != UntilClose
                  && backend sent no "Connection: close"
@@ -287,7 +283,7 @@ unchanged; the win is fewer allocations per request, not a smaller ceiling).
 ## Observability
 
 The startup banner and per-request log line gain nothing new to *display*
-per se, but the pool's own design is this level's worked example for the
+per se, but the pool's own design is this part's worked example for the
 KB's lock-contention section: sharding per-`Server` rather than one global
 `Mutex<HashMap<Addr, Vec<Idle>>>` is what keeps a busy backend's pool
 traffic from serializing behind an unrelated backend's pool traffic. This
@@ -296,33 +292,33 @@ this pool as the example rather than a hypothetical.
 
 ## Theory documented, not implemented
 
-Matching how Levels 5/6 handled knowledge-base sections framed as
+Matching how proxy headers and middleware handled knowledge-base sections framed as
 explanation rather than code:
 
 - **Async worker model.** Tokio's existing task-per-connection design
-  (built in Level 1) explained: why it sidesteps C10K, how it differs from
+  (built in core networking) explained: why it sidesteps C10K, how it differs from
   Nginx's process+epoll model, why Rust+Tokio gives event-driven behavior
   with task-shaped ergonomics instead of raw callback/epoll code.
 - **Zero-copy / `splice()`/`sendfile()`.** Explained with the KB's own
   caveat: an L7 proxy mostly can't use it for headers (must inspect them),
   and it needs measurement before reaching for it. No unsafe syscalls added.
-- **Lock contention.** Explained using this level's own pool as the worked
+- **Lock contention.** Explained using this part's own pool as the worked
   example (see Observability above) rather than an abstract discussion.
 - **Request pipelining.** Verified, not built. `Conn::read_head`'s existing
   buffering already carries bytes past one request's boundary into the
-  next — proven by the Level 1 test `preserves_pipelined_bytes_after_head`.
-  Level 7 adds a live-verification step confirming this still holds with
+  next — proven by the core networking part test `preserves_pipelined_bytes_after_head`.
+  The performance part adds a live-verification step confirming this still holds with
   pooling active (a pooled connection's buffer must not leak a prior
   exchange's leftover bytes into the next one — see Testing item 10) and
   documents the result. No code change expected on the client leg; the
   backend leg has no pipelining today (one request per checkout) and this
-  level does not add it, since nothing currently sends two requests to one
+  part does not add it, since nothing currently sends two requests to one
   backend connection without waiting for the first response.
 
 ## Testing
 
 New coverage in `balancer.rs` (pool mechanics — pure, synchronous, no
-sockets, using the same discipline as every prior level's core logic) and
+sockets, using the same discipline as every prior part's core logic) and
 `proxy.rs` (poolability decision + timeout wiring):
 
 1. `take_conn` returns `None` on an empty pool.
@@ -331,7 +327,7 @@ sockets, using the same discipline as every prior level's core logic) and
 3. Idle timeout: a connection older than `POOL_IDLE_TIMEOUT` is discarded by
    `take_conn`, and popping continues until a live one surfaces or the stack
    empties (synthetic `now`, not real sleep — same testability pattern as
-   Level 6's rate limiter).
+   The middleware part's rate limiter).
 4. Max size: returning past `POOL_MAX_IDLE` drops the new connection; the
    existing stack contents are unchanged (order and members).
 5. LIFO order: the most recently returned connection is the one `take_conn`
@@ -352,7 +348,7 @@ sockets, using the same discipline as every prior level's core logic) and
    (guards the pipelining-safety claim above).
 10. Multi-threaded `#[tokio::test]` exercising concurrent `take_conn`/
     `return_conn` on one `Server` from several tasks — no panic, no
-    deadlock (mirrors Level 6's `concurrent_allow_no_panic` shape).
+    deadlock (mirrors the middleware part's `concurrent_allow_no_panic` shape).
 
 All prior tests (152) must stay green. Target **~165 tests**.
 
@@ -397,5 +393,5 @@ All prior tests (152) must stay green. Target **~165 tests**.
 8. CLI: `--pool-max-idle`, `--pool-idle-timeout`, `--backend-timeout` flags,
    threaded into `HealthConfig`-adjacent construction or a small sibling
    config struct; startup banner note if useful.
-9. Live verification, PROGRESS.md (Level 7 section: what was built +
-   theory-documented items + lock-contention worked example), Level 7 quiz.
+9. Live verification, PROGRESS.md (performance section: what was built +
+   theory-documented items + lock-contention worked example).

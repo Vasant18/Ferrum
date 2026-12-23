@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 12: Production Features</title>
+<title>Ferrum KB — Production Features</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,19 +101,19 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 12 of 14 &middot; Production Features</div>
+  <div class="eyebrow">Ferrum KB &middot; Production Features</div>
   <h1>Production Features<br/><span style="font-size:.6em;color:var(--muted)">config files, graceful shutdown, hot reload — the gap between a program and infrastructure</span></h1>
-  <p class="sub">A program runs until you kill it. Infrastructure changes its configuration, upgrades itself, and shuts down — <em>without dropping a single in-flight request</em>. Level 12 closes that gap with three deliverables (a config file, a graceful drain, a hot reload) and two things it deliberately explains-but-does-not-build (graceful restart, worker processes). The recurring theme: the machinery was already there — L8's RAII connection counter <em>is</em> a drain tracker, Rust's <code>Weak</code> <em>is</em> a shutdown signal, the CLI parser's last-write-wins <em>is</em> the precedence rule.</p>
+  <p class="sub">A program runs until you kill it. Infrastructure changes its configuration, upgrades itself, and shuts down — <em>without dropping a single in-flight request</em>. The production features part closes that gap with three deliverables (a config file, a graceful drain, a hot reload) and two things it deliberately explains-but-does-not-build (graceful restart, worker processes). The recurring theme: the machinery was already there — the security and TLS part's RAII connection counter <em>is</em> a drain tracker, Rust's <code>Weak</code> <em>is</em> a shutdown signal, the CLI parser's last-write-wins <em>is</em> the precedence rule.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + the curious</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: config / shutdown / reload, std + tokio only</span>
     <span class="badge">Key file: config.rs (481 lines)</span>
     <span class="badge">Reading time: ~24 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-11-Caching.html">&larr; Level 11: Caching</a> &nbsp;&middot;&nbsp;
-    <a href="Level-13-Basic-WAF.html">Level 13: Basic WAF &rarr;</a>
+    <a href="caching.html">&larr; Caching</a> &nbsp;&middot;&nbsp;
+    <a href="basic-waf.html">Basic WAF &rarr;</a>
   </p>
 </header>
 
@@ -134,31 +134,31 @@
   <h2>Compare</h2>
   <a href="#industry">How Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
 <main>
   <section id="exec-summary">
     <h2>Executive Summary</h2>
-    <p class="lead">Level 12 makes Ferrum behave like infrastructure: it reads a config file, reloads that file on <code>SIGHUP</code> without a restart, and drains cleanly on <code>SIGTERM</code>/<code>SIGINT</code>.</p>
-    <p>The <strong>config file</strong> (<code>config.rs</code>, 481 lines) is a stated TOML subset — <code>key = value</code>, one <code>[upstreams]</code> table, one <code>routes</code> string array, <code>#</code> comments, and loudly nothing else. It is not a second schema: it <strong>lowers</strong> onto the CLI vocabulary that eleven levels already built (one parser per value, forever). File args are placed first in the argument vector and real CLI args after, so <code>main.rs</code>'s existing last-write-wins <code>match</code> arms implement "CLI overrides file" with <em>zero</em> precedence code. Duplicate keys are hard errors — silent last-wins is how config drift hides — and every error carries a line number.</p>
+    <p class="lead">The production features part makes Ferrum behave like infrastructure: it reads a config file, reloads that file on <code>SIGHUP</code> without a restart, and drains cleanly on <code>SIGTERM</code>/<code>SIGINT</code>.</p>
+    <p>The <strong>config file</strong> (<code>config.rs</code>, 481 lines) is a stated TOML subset — <code>key = value</code>, one <code>[upstreams]</code> table, one <code>routes</code> string array, <code>#</code> comments, and loudly nothing else. It is not a second schema: it <strong>lowers</strong> onto the CLI vocabulary that eleven parts already built (one parser per value, forever). File args are placed first in the argument vector and real CLI args after, so <code>main.rs</code>'s existing last-write-wins <code>match</code> arms implement "CLI overrides file" with <em>zero</em> precedence code. Duplicate keys are hard errors — silent last-wins is how config drift hides — and every error carries a line number.</p>
     <p><strong><code>--validate</code></strong> is nginx's <code>nginx -t</code>: parse and exit, but through the <em>full</em> boot path including <code>TlsArgs::build</code>, so a config that parses but has an undeclared upstream or an incoherent TLS setup fails exactly as boot would. Boot, <code>--validate</code>, and reload share ONE extracted <code>parse_settings</code> function rather than a lenient "reload parser" that could drift.</p>
-    <p><strong>Graceful shutdown</strong> is a four-step choreography on machinery already built: <code>tokio::signal</code> streams <code>select!</code>ed with <code>accept()</code>; dropping the listener refuses new connections at the kernel; L8's <code>ConnLimiter</code> — the RAII guard built for security accounting — <em>is</em> the drain tracker; and a process-wide <code>AtomicBool</code> makes each completing exchange answer <code>Connection: close</code>. A <code>--drain-timeout</code> (default 15&nbsp;s) bounds the wait; a second signal skips it.</p>
+    <p><strong>Graceful shutdown</strong> is a four-step choreography on machinery already built: <code>tokio::signal</code> streams <code>select!</code>ed with <code>accept()</code>; dropping the listener refuses new connections at the kernel; the security and TLS part's <code>ConnLimiter</code> — the RAII guard built for security accounting — <em>is</em> the drain tracker; and a process-wide <code>AtomicBool</code> makes each completing exchange answer <code>Connection: close</code>. A <code>--drain-timeout</code> (default 15&nbsp;s) bounds the wait; a second signal skips it.</p>
     <p><strong>Hot reload</strong> is the arc-swap pattern with std only: the shared handle is <code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code>, snapshotted <em>per exchange</em>. A request mid-flight keeps the table it started with; the next keep-alive request sees the new config. The new table is built and validated wholesale off to the side; only success does one pointer store. An invalid file keeps the old config live. Probers hold <code>Weak&lt;Upstream&gt;</code> and upgrade per tick — the <code>Weak</code> IS the shutdown signal, no kill channels. <strong>261 unit tests</strong> (250 kept green, +11), live-verified end to end.</p>
   </section>
 
   <section id="big-picture">
     <h2>The Big Picture</h2>
-    <p class="lead">Level 12 does not add a stage to the request path — it wraps the whole process lifecycle around it. The three deliverables touch <em>startup</em> (config), the <em>accept loop</em> (shutdown + reload signals), and <em>every exchange</em> (the per-request table snapshot and the drain flag).</p>
-    <p>Where earlier levels added machinery <em>inside</em> a request, this level adds machinery <em>around</em> requests. The one place it reaches into the hot path is the highlighted stage below: each exchange snapshots the current <code>Arc&lt;RouteTable&gt;</code> and checks the shutdown flag on the way out. Everything else — parsing a file, handling a signal, rebuilding a table — happens on the process's control plane, not its data plane.</p>
+    <p class="lead">The production features part does not add a stage to the request path — it wraps the whole process lifecycle around it. The three deliverables touch <em>startup</em> (config), the <em>accept loop</em> (shutdown + reload signals), and <em>every exchange</em> (the per-request table snapshot and the drain flag).</p>
+    <p>Where earlier parts added machinery <em>inside</em> a request, this part adds machinery <em>around</em> requests. The one place it reaches into the hot path is the highlighted stage below: each exchange snapshots the current <code>Arc&lt;RouteTable&gt;</code> and checks the shutdown flag on the way out. Everything else — parsing a file, handling a signal, rebuilding a table — happens on the process's control plane, not its data plane.</p>
     <figure>
 <pre class="mermaid">
 flowchart TD
   BOOT["Boot: parse_settings(file args ++ CLI args)"] --> LIST["Bind listener + admin listener"]
   LIST --> LOOP{"Accept loop:<br/>select! over accept + signals"}
   LOOP -->|"new connection"| HC["handle_client task"]
-  HC --> SNAP["Snapshot Arc&lt;RouteTable&gt; PER EXCHANGE<br/>(THIS LEVEL) + check shutdown flag"]
+  HC --> SNAP["Snapshot Arc&lt;RouteTable&gt; PER EXCHANGE<br/>(THIS PART) + check shutdown flag"]
   SNAP --> SERVE["serve_one: route, cache, balance, proxy"]
   LOOP -->|"SIGHUP"| RELOAD["reload(): rebuild off to the side,<br/>validate, one pointer swap"]
   RELOAD -.->|"new Arc"| SNAP
@@ -172,7 +172,7 @@ flowchart TD
 
   <section id="config">
     <h2>The Config File: the CLI, persisted</h2>
-    <p class="lead">The most important decision in this level is not <em>how</em> to parse a file — it is refusing to invent a second configuration language. Ferrum already had one: eleven levels of flags, route specs, and upstream specs, each with a parser and startup guardrails.</p>
+    <p class="lead">The most important decision in this part is not <em>how</em> to parse a file — it is refusing to invent a second configuration language. Ferrum already had one: eleven parts of flags, route specs, and upstream specs, each with a parser and startup guardrails.</p>
     <p>A config file that invented a second schema — nested tables for routes, a <code>[[middleware]]</code> array, its own duration grammar — would mean every value has <strong>two parsers that must agree forever</strong>. They wouldn't; config-vs-flag drift is a classic operational bug (the flag accepts <code>64m</code>, the file's own size parser quietly reads <code>64</code>). So <code>config.rs</code> parses a stated TOML subset and <strong>lowers</strong> it onto the CLI vocabulary 1:1. In the file's own words: <code>max-conns = 10000</code> IS <code>--max-conns 10000</code>, an <code>[upstreams]</code> entry IS an <code>--upstream NAME=SPEC</code>, a <code>routes</code> element IS a positional route spec.</p>
 
     <article class="concept">
@@ -217,7 +217,7 @@ let settings = parse_settings(merged)?;     // last-write-wins does the rest</co
   <section id="validate">
     <h2>--validate: nginx -t, the full boot path</h2>
     <p class="lead">A validator that only checks syntax is worse than useless — it gives deploy pipelines false confidence. <code>--validate</code> answers the <em>same</em> question a real boot would.</p>
-    <p>The flag means "parse and exit," but reaching the exit requires running the entire startup path. If <code>config::load</code> succeeds the file is syntactically fine; the <em>dangerous</em> errors live deeper — a route targeting an upstream that was never declared, a TLS setup where the cert and key don't cohere, a client-CA requested without client-auth. So <code>--validate</code> runs <code>dry_run_build</code>: it calls <code>parse_settings</code> (every guardrail from L5's protected headers through L8's TLS coherence) and then <code>TlsArgs::build()</code> — the one guardrail <code>build_routes</code> does not itself run, because building the rustls config is the moment cert/key mismatches surface.</p>
+    <p>The flag means "parse and exit," but reaching the exit requires running the entire startup path. If <code>config::load</code> succeeds the file is syntactically fine; the <em>dangerous</em> errors live deeper — a route targeting an upstream that was never declared, a TLS setup where the cert and key don't cohere, a client-CA requested without client-auth. So <code>--validate</code> runs <code>dry_run_build</code>: it calls <code>parse_settings</code> (every guardrail from the proxy headers part's protected headers through the security and TLS part's TLS coherence) and then <code>TlsArgs::build()</code> — the one guardrail <code>build_routes</code> does not itself run, because building the rustls config is the moment cert/key mismatches surface.</p>
     <pre><code>// main.rs — --validate reuses the whole startup path in a dry run
 fn dry_run_build(args: &amp;[String]) -&gt; std::io::Result&lt;()&gt; {
     let s = /* parse_settings + build_routes */;
@@ -230,7 +230,7 @@ fn dry_run_build(args: &amp;[String]) -&gt; std::io::Result&lt;()&gt; {
 
   <section id="shutdown">
     <h2>Graceful Shutdown</h2>
-    <p class="lead">SIGTERM arrives (the orchestrator is rolling the pod). The proxy must stop accepting, let in-flight requests finish, and get out of the way — with a hard deadline so a hung client can't hold the deploy hostage. Four steps, three of which reuse machinery earlier levels already built.</p>
+    <p class="lead">SIGTERM arrives (the orchestrator is rolling the pod). The proxy must stop accepting, let in-flight requests finish, and get out of the way — with a hard deadline so a hung client can't hold the deploy hostage. Four steps, three of which reuse machinery earlier parts already built.</p>
     <figure>
 <pre class="mermaid">
 stateDiagram-v2
@@ -255,7 +255,7 @@ stateDiagram-v2
     <ol class="flow">
       <li><strong>Signal, select!ed with accept.</strong> <code>tokio::signal::unix::signal(SignalKind::terminate())</code> and <code>interrupt()</code> (and <code>hangup()</code> for reload) are registered once, outside the loop. The accept loop is a <code>tokio::select!</code> over <code>listener.accept()</code> and the three signal streams. A SIGTERM/SIGINT simply <code>break</code>s the loop.</li>
       <li><strong>Stop accepting — by dropping the listener.</strong> There is no "accepting = false" flag. Breaking the loop drops the <code>TcpListener</code>, which closes the socket; from that instant the <em>kernel</em> refuses new connections. Nothing in userspace has to police it.</li>
-      <li><strong>Drain — L8's ConnLimiter is the tracker.</strong> Level 8 built <code>ConnLimiter</code> to enforce <code>--max-conns</code>: an RAII guard that increments on accept and releases on <code>Drop</code> through <em>every</em> exit path (success, error, panic). That guard is, structurally, a live-connection counter. Shutdown polls <code>limiter.in_flight()</code> to zero on a 100&nbsp;ms tick. No new counters, no <code>watch</code> channel — <strong>the security accounting IS a drain tracker</strong>.</li>
+      <li><strong>Drain — the security and TLS part's ConnLimiter is the tracker.</strong> The security and TLS part built <code>ConnLimiter</code> to enforce <code>--max-conns</code>: an RAII guard that increments on accept and releases on <code>Drop</code> through <em>every</em> exit path (success, error, panic). That guard is, structurally, a live-connection counter. Shutdown polls <code>limiter.in_flight()</code> to zero on a 100&nbsp;ms tick. No new counters, no <code>watch</code> channel — <strong>the security accounting IS a drain tracker</strong>.</li>
       <li><strong>Deadline.</strong> The whole poll runs inside <code>tokio::time::timeout(drain_timeout, ...)</code>, default 15&nbsp;s (<code>--drain-timeout SECS</code>). On expiry, remaining tasks are cut by process exit; the count is logged first. Exit is 0 whether it drained cleanly or hit the deadline — the deploy succeeded either way, and the log says what it cost.</li>
     </ol>
 
@@ -269,7 +269,7 @@ stateDiagram-v2
   <section id="reload">
     <h2>Hot Reload: swap the Arc</h2>
     <p class="lead">SIGHUP arrives. Re-read the file, validate it wholesale, and atomically swap the route table — so that new requests see the new config while in-flight requests keep the one they started with, and an invalid file changes nothing at all.</p>
-    <p>The shared handle is <code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> — arc-swap without the dependency, the Rust pattern the KB promised back in Level 2. The read path is <code>routes.read().unwrap().clone()</code>: a refcount bump under a read lock held for <em>nanoseconds</em>, never across an <code>.await</code> (L9's rule, still compiler-enforced). The reload path builds the entire new table off to the side, then does one pointer store under the write lock.</p>
+    <p>The shared handle is <code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> — arc-swap without the dependency, the Rust pattern the KB promised back in the routing part. The read path is <code>routes.read().unwrap().clone()</code>: a refcount bump under a read lock held for <em>nanoseconds</em>, never across an <code>.await</code> (the OS internals part's rule, still compiler-enforced). The reload path builds the entire new table off to the side, then does one pointer store under the write lock.</p>
 
     <article class="concept">
       <h3>Snapshot granularity is the exchange, not the connection</h3>
@@ -311,7 +311,7 @@ match config::load(path).and_then(|cfg| parse_settings(cfg.args)).map(|s| s.rout
 
     <article class="concept">
       <h3>Probers: the Weak IS the shutdown signal</h3>
-      <p>Before Level 12, <code>spawn_probers</code> handed each background task an <code>Arc&lt;Upstream&gt;</code>. Harmless when tables were immortal; a leak the moment they retire. Trace the chain: a prober owning a strong <code>Arc&lt;Upstream&gt;</code> keeps the <code>Upstream</code> alive → which keeps its connection pool alive → which keeps every idle pooled TCP connection alive → <em>forever</em>, long after a reload retired that upstream. The prober would keep probing servers no live route points to.</p>
+      <p>Before production features, <code>spawn_probers</code> handed each background task an <code>Arc&lt;Upstream&gt;</code>. Harmless when tables were immortal; a leak the moment they retire. Trace the chain: a prober owning a strong <code>Arc&lt;Upstream&gt;</code> keeps the <code>Upstream</code> alive → which keeps its connection pool alive → which keeps every idle pooled TCP connection alive → <em>forever</em>, long after a reload retired that upstream. The prober would keep probing servers no live route points to.</p>
       <p>Now each task holds a <code>Weak&lt;Upstream&gt;</code> and upgrades it <strong>per tick</strong>, holding the strong ref only for that tick's work. The strong references live where they should — in the route table(s). When a reload swaps the table and the last in-flight request drops the old <code>Arc&lt;RouteTable&gt;</code>, the old upstream's refcount hits zero, and the prober's next <code>weak.upgrade()</code> returns <code>None</code> → the loop <code>return</code>s. Old pooled connections close with their <code>Upstream</code>.</p>
       <pre><code>// health.rs::probe_loop — upgrade per tick; a failed upgrade ends the loop
 loop {
@@ -346,7 +346,7 @@ loop {
       </div>
     </div>
     <p>Two concrete reasons a pointer store can't touch these: <strong><code>listen</code></strong> is a bound socket — changing it means <code>bind()</code>ing a new one and unbinding the old, a kernel resource dance, not a memory swap (this is the same line nginx draws for listeners). <strong>TLS material</strong> is baked into the rustls <code>ServerConfig</code> constructed at boot; swapping certs mid-flight would mean rebuilding the acceptor and coordinating with connections already mid-handshake. On SIGHUP, startup-only changes in the file are <em>parsed and validated</em> (so a typo is still caught) but not applied; a WARN names the ignored keys and the rest reloads.</p>
-    <div class="callout warn"><strong>The L10 cardinality seam, now real.</strong> Metrics label slots are fixed at startup. A reload-introduced upstream name — one that didn't exist at boot — records its metrics under <code>upstream="-"</code> until a restart. This is a direct consequence of Level 10's decision to bound label cardinality at boot. The fix (dynamic label registration) has real cost in the metrics registry, so "document it as a seam" was the right call for now. Documented, accepted, quiz fodder.</div>
+    <div class="callout warn"><strong>The observability cardinality seam, now real.</strong> Metrics label slots are fixed at startup. A reload-introduced upstream name — one that didn't exist at boot — records its metrics under <code>upstream="-"</code> until a restart. This is a direct consequence of the observability part's decision to bound label cardinality at boot. The fix (dynamic label registration) has real cost in the metrics registry, so "document it as a seam" was the right call for now. Documented, accepted, worth knowing.</div>
   </section>
 
   <section id="not-built">
@@ -362,7 +362,7 @@ loop {
 
     <article class="concept">
       <h3>Worker processes</h3>
-      <p>nginx runs a master and N worker processes. A large part of <em>why</em> is crash containment: nginx is C, C segfaults, and one worker's death must not take the fleet down. That argument does not transfer to Ferrum. Rust's panics are <strong>per-task</strong> — a panicking request task unwinds and drops its guards (the <code>ConnLimiter</code> releases, connections close) without touching its neighbors. There is no memory-unsafety class of crash to contain. Pingora (Cloudflare's Rust proxy) ships <strong>single-process, multi-threaded</strong> on exactly this reasoning, and Level 9 already documented Ferrum's 8-thread work-stealing tokio runtime — the parallelism a worker pool would provide, without a second process-management layer.</p>
+      <p>nginx runs a master and N worker processes. A large part of <em>why</em> is crash containment: nginx is C, C segfaults, and one worker's death must not take the fleet down. That argument does not transfer to Ferrum. Rust's panics are <strong>per-task</strong> — a panicking request task unwinds and drops its guards (the <code>ConnLimiter</code> releases, connections close) without touching its neighbors. There is no memory-unsafety class of crash to contain. Pingora (Cloudflare's Rust proxy) ships <strong>single-process, multi-threaded</strong> on exactly this reasoning, and the OS internals part already documented Ferrum's 8-thread work-stealing tokio runtime — the parallelism a worker pool would provide, without a second process-management layer.</p>
     </article>
 
     <article class="concept">
@@ -373,12 +373,12 @@ loop {
 
   <section id="code-map">
     <h2>Code Map</h2>
-    <p class="lead">What Level 12 added or changed, verified against <code>rproxy/src/</code>.</p>
+    <p class="lead">What the production features part added or changed, verified against <code>rproxy/src/</code>.</p>
     <table>
       <thead><tr><th>File</th><th>Unit</th><th>Responsibility</th></tr></thead>
       <tbody>
         <tr><td><code>config.rs</code> <span class="tag beg">new</span></td><td><code>load</code> / <code>parse</code> / <code>parse_value</code> / <code>strip_comment</code></td><td>TOML-subset parser → <code>FileConfig { listen, args }</code>; value-by-shape typing; duplicate-key and unknown-key rejection; line-numbered errors. 481 lines.</td></tr>
-        <tr><td><code>config.rs</code></td><td><code>VALUE_KEYS</code> / <code>SWITCH_KEYS</code></td><td>The CLI surface as of L11: which file keys lower to <code>--key VALUE</code> vs bare <code>--key</code> switches. Authority remains <code>main.rs</code>.</td></tr>
+        <tr><td><code>config.rs</code></td><td><code>VALUE_KEYS</code> / <code>SWITCH_KEYS</code></td><td>The CLI surface as of caching: which file keys lower to <code>--key VALUE</code> vs bare <code>--key</code> switches. Authority remains <code>main.rs</code>.</td></tr>
         <tr><td><code>main.rs</code> <span class="tag tech">edit</span></td><td><code>parse_settings</code> (extracted)</td><td>The one boot path: parse args → build guardrails → <code>Settings</code>. Shared by boot, <code>--validate</code>, and reload.</td></tr>
         <tr><td><code>main.rs</code></td><td><code>dry_run_build</code></td><td><code>--validate</code>: run <code>parse_settings</code> + <code>build_routes</code> + <code>TlsArgs::build</code>, exit 0/1, bind nothing.</td></tr>
         <tr><td><code>main.rs</code></td><td>accept loop (<code>select!</code>) + shutdown</td><td>Signal streams <code>select!</code>ed with <code>accept()</code>; drop listener; poll <code>limiter.in_flight()</code> under <code>--drain-timeout</code>; double-signal skips the wait.</td></tr>
@@ -443,7 +443,7 @@ loop {
           <td>Multi-process / MPM (prefork, worker, event).</td>
           <td>Multi-process (nbproc, largely superseded by threads).</td>
           <td>Single process, multi-threaded.</td>
-          <td>Single process, 8-thread tokio runtime (Pingora's argument; L9).</td>
+          <td>Single process, 8-thread tokio runtime (Pingora's argument; OS internals).</td>
         </tr>
       </tbody>
     </table>
@@ -451,22 +451,22 @@ loop {
   </section>
 
   <section id="quiz">
-    <h2>Quiz</h2>
-    <p class="lead">Copied verbatim from <code>PROGRESS.md</code> &sect; "Level 12 quiz — Vessey to answer before Level 13". Answers are Vessey's to write.</p>
+    <h2>Questions</h2>
+    <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
     <div class="qa"><ol>
       <li><p class="q">The config file lowers into the CLI's argument vector instead of filling a Settings struct directly. What class of bug does that design make impossible, and what is the concrete mechanism by which <code>--log-level debug</code> on the command line beats <code>log-level = "info"</code> in the file?</p></li>
       <li><p class="q">Duplicate keys in the file are a hard error. Defend that against the TOML-standard-ish alternative (last wins) — what operational failure mode is the strictness aimed at?</p></li>
       <li><p class="q">Why must <code>--validate</code> run the ENTIRE boot path (guardrails, TLS build, route resolution) rather than just the file parser? Give a concrete config that parses cleanly but must still fail validation.</p></li>
-      <li><p class="q">Walk the four steps of graceful shutdown in order and name the exact mechanism Ferrum uses for each. Which two steps were already built by earlier levels, and by which?</p></li>
+      <li><p class="q">Walk the four steps of graceful shutdown in order and name the exact mechanism Ferrum uses for each. Which two steps were already built by earlier parts, and by which?</p></li>
       <li><p class="q">Why does the drain flag live in an <code>AtomicBool</code> instead of a <code>tokio::sync::watch</code> channel? What property of the readers makes the channel's extra capability worthless here?</p></li>
       <li><p class="q">During a drain, where exactly does <code>Connection: close</code> get injected, and why must the check happen per-exchange rather than once per connection? What would a client experience if it happened only at accept time?</p></li>
       <li><p class="q">The route-table snapshot is taken per exchange, not per connection. State the failure mode of each alternative granularity (per-request is ours; consider per-connection and per-read).</p></li>
       <li><p class="q">The reload path builds the complete new RouteTable BEFORE taking the write lock, and the swap is one pointer store. What two distinct correctness properties does that ordering buy?</p></li>
       <li><p class="q">In-flight requests keep the old table through a reload with no generation counter, no epoch, no RCU library. What Rust mechanism provides the guarantee, and when exactly does the old table's memory free?</p></li>
-      <li><p class="q">Before this level, a prober held <code>Arc&lt;Upstream&gt;</code>; now it holds <code>Weak</code> and upgrades per tick. Explain the leak chain the strong ref would have created after a reload (name every object kept alive), and why the upgrade must be per-tick rather than once at loop start.</p></li>
+      <li><p class="q">Before this part, a prober held <code>Arc&lt;Upstream&gt;</code>; now it holds <code>Weak</code> and upgrades per tick. Explain the leak chain the strong ref would have created after a reload (name every object kept alive), and why the upgrade must be per-tick rather than once at loop start.</p></li>
       <li><p class="q">admin.rs used to capture <code>Vec&lt;Arc&lt;Upstream&gt;&gt;</code> at boot. After a reload, what would /health have reported, and what worse thing would it have done beyond misreporting?</p></li>
       <li><p class="q">Which config keys are reload-scoped and which are startup-only? Pick two startup-only keys and give the concrete technical reason each cannot be swapped by a pointer store.</p></li>
-      <li><p class="q">A reload-introduced upstream records its metrics under <code>upstream="-"</code>. Trace why, through L10's registry design, and state the fix's cost that made "document it as a seam" the right call for now.</p></li>
+      <li><p class="q">A reload-introduced upstream records its metrics under <code>upstream="-"</code>. Trace why, through the observability part's registry design, and state the fix's cost that made "document it as a seam" the right call for now.</p></li>
       <li><p class="q">Make the case FOR and AGAINST implementing graceful restart (FD passing) in Ferrum. Your AGAINST case must cite what the KB says the industry increasingly does instead; your FOR case must name what a plain drain-and-restart drops that FD passing would not.</p></li>
     </ol></div>
   </section>
@@ -506,7 +506,7 @@ loop {
         <tr><td>Lowering</td><td>Translating the config file into the pre-existing CLI argument vector, so one parser handles every value and CLI-beats-file falls out of arg ordering.</td></tr>
         <tr><td>Arc-swap</td><td>The pattern of sharing an immutable value behind an atomic pointer and replacing the whole value with one store. Ferrum uses <code>RwLock&lt;Arc&lt;RouteTable&gt;&gt;</code> — arc-swap without the crate.</td></tr>
         <tr><td>Drain</td><td>Waiting for in-flight requests to finish after refusing new ones, so a shutdown/deploy drops nothing.</td></tr>
-        <tr><td><code>ConnLimiter</code></td><td>L8's RAII connection counter (enforces <code>--max-conns</code>); reused as the drain tracker because it already counts live connections and releases on <code>Drop</code>.</td></tr>
+        <tr><td><code>ConnLimiter</code></td><td>The security and TLS part's RAII connection counter (enforces <code>--max-conns</code>); reused as the drain tracker because it already counts live connections and releases on <code>Drop</code>.</td></tr>
         <tr><td><code>Weak&lt;T&gt;</code></td><td>A non-owning reference that must be <code>upgrade()</code>d to an <code>Arc</code> to use. A failed upgrade means the value was dropped — here, that the route table retired. Serves as the prober's shutdown signal.</td></tr>
         <tr><td>Per-exchange snapshot</td><td>Loading the current <code>Arc&lt;RouteTable&gt;</code> once per request (not per connection), so keep-alive connections pick up reloads on their next request.</td></tr>
         <tr><td>Graceful restart</td><td>Upgrading the running binary with zero refused connections (FD passing / SO_REUSEPORT). Explained, not built.</td></tr>
@@ -518,8 +518,8 @@ loop {
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 12: Production Features &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Claims verified against <code>rproxy/src/config.rs</code>, <code>main.rs</code>, <code>proxy.rs</code>, <code>health.rs</code>, <code>admin.rs</code> and PROGRESS.md. Where ours is crude next to production process managers, the page says so.</p>
+  <p>Ferrum KB &mdash; Production Features</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

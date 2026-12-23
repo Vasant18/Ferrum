@@ -1,13 +1,10 @@
-# Level 11 — Caching: Design
+# Caching: Design
 
-**Date:** 2026-08-26
-**Course level:** 11 of 14 (`Build.md` LEVEL 11 — Caching; knowledge base § "Level 11 · Caching")
-**Follows:** Level 10 (Observability)
 
 ## Scope
 
 The KB's framing: the fastest backend request is the one you never make. This
-level turns Ferrum into a shared HTTP cache that honors the protocol's own
+part turns Ferrum into a shared HTTP cache that honors the protocol's own
 caching contract rather than inventing one:
 
 1. **Storage engine** — bounded in-memory cache, sharded, approximate LRU +
@@ -28,9 +25,9 @@ Explicitly **out of scope**, recorded not forgotten:
 
 - **Stampede defenses** (request coalescing / singleflight,
   stale-while-revalidate, TTL jitter). The KB calls coalescing "a lovely
-  exercise"; it is also a second synchronization design on top of a level
-  that already has one. Recorded as the level's known debt — the spec
-  documents the failure mode so the quiz can ask about it.
+  exercise"; it is also a second synchronization design on top of a part
+  that already has one. Recorded as the part's known debt — the spec
+  documents the failure mode so it is on record.
 - **Disk persistence.** Memory only; a restart is a cold cache, which is
   correct for a teaching proxy and most production edges.
 - **`stale-if-error`, range requests, `Warning` headers.** YAGNI.
@@ -39,20 +36,20 @@ Explicitly **out of scope**, recorded not forgotten:
 
 ### 1. From scratch, zero new dependencies
 
-Consistent with the whole course (and this level is even less dangerous than
-L10: a cache bug is a stale page or a leak the tests catch, not a CVE — with
+Consistent with the whole course (and this part is even less dangerous than
+Observability: a cache bug is a stale page or a leak the tests catch, not a CVE — with
 ONE exception, the cache key, which gets its own decision below). The KB
 itself notes the classic linked-list LRU is "famously miserable" in safe Rust
 and blesses the alternative production caches actually use: **a sharded map
-with approximate LRU**. That is L6's 16-shard rate limiter pattern applied to
+with approximate LRU**. That is the middleware part's 16-shard rate limiter pattern applied to
 a bigger value type, so the codebase already contains the idiom.
 
 ### 2. Sharded, approximately-LRU, doubly-bounded
 
 `cache.rs`: `Cache` = 16 shards, each `std::sync::Mutex<Shard>` where `Shard`
 holds a `HashMap<Key, Entry>` plus running byte total. Same discipline as
-every lock since L6: plain `fn`, lock scope is a few lines, never across
-`.await` (compiler-enforced, per L9).
+every lock since middleware: plain `fn`, lock scope is a few lines, never across
+`.await` (compiler-enforced, per OS internals).
 
 - **Approximate LRU**: each entry carries `last_used: Instant`, bumped on
   hit. On insert overflowing either bound, the shard evicts its
@@ -78,7 +75,7 @@ every lock since L6: plain `fn`, lock scope is a few lines, never across
 
 Caching is enabled per route with a new `;cache[=DEFAULT_TTL]` option (a new
 `L11_KEYS` arm in the router's existing partition — `rewrite.rs` and
-`middleware/mod.rs` need no changes, same as L6 promised). Off by default:
+`middleware/mod.rs` need no changes, same as middleware promised). Off by default:
 a proxy that silently starts caching is a behavior change an operator must
 ask for (nginx's `proxy_cache` is opt-in for the same reason).
 
@@ -99,10 +96,10 @@ Once enabled, **the protocol decides per response**:
 - `Vary`: the named request headers' values join the cache key. `Vary: *`
   is uncacheable per RFC.
 
-### 4. The cache key — the level's one dangerous decision
+### 4. The cache key — the part's one dangerous decision
 
 The KB: "getting the key wrong is how caches leak one user's data to another
-— the worst bug class in this level." Key =
+— the worst bug class in this part." Key =
 `method + host (from the ORIGINAL request, port-stripped) + path + query +
 each Vary header's (name, value) pairs`, hashed into the shard index but
 stored **in full and compared on lookup** — hash collisions must degrade to a
@@ -118,12 +115,12 @@ auth or rate limiting — a 401'd client gets no cache read at all) and
 INSTEAD OF the balancer lease on a fresh hit (no backend socket, no breaker
 traffic, no inflight count — the shield the KB describes). The hit
 constructs a `ResponseHead` from the entry and runs the normal client-leg
-pipeline: middleware `run_response_all` (request-id/log), L5
+pipeline: middleware `run_response_all` (request-id/log), proxy headers
 `apply_response`, framing block. One response path, cached or not.
 
 What is stored is the **origin's response**: captured after
 `strip_hop_by_hop(resp)` but before the client-leg mutations (middleware
-response phase, L5 response rules, framing/Connection rewrite) — hop-by-hop
+response phase, proxy headers response rules, framing/Connection rewrite) — hop-by-hop
 headers are connection-specific by definition, and client-leg headers
 describe *this* client's connection, not the resource. Body captured by
 teeing `copy_body_to` into a bounded buffer; outgrowing `--cache-max-body`
@@ -151,10 +148,10 @@ RFC 9111 §4.4: a **non-error** response (2xx/3xx) to POST/PUT/DELETE/PATCH
 through a cached route invalidates the stored entry for that URI (all Vary
 variants — invalidation is by URI prefix of the key). Write-through
 correctness for the common CRUD shape: update-then-read sees the update.
-No admin purge endpoint this level; `Vessey can curl -X POST` any URI he
-wants purged, and a real purge API belongs with L12's config story.
+No admin purge endpoint this part; `an operator can curl -X POST` any URI he
+wants purged, and a real purge API belongs with the production features part's config story.
 
-### 8. Observability (L10 pays forward)
+### 8. Observability (observability pays forward)
 
 - Metrics: `ferrum_cache_events_total{result="hit"|"miss"|"revalidated"|"stored"|"evicted"|"invalidated"}`
   — one counter family, label set fixed at startup, same no-alloc discipline.
@@ -181,9 +178,9 @@ wants purged, and a real purge API belongs with L12's config story.
   request proceeds uncached. A cache must fail open; only the metrics see it.
 - A revalidation attempt against a dead backend follows the existing
   connect-retry/breaker path; if no backend answers, the stale entry is NOT
-  served (no `stale-if-error` this level) — the client gets the same 502 an
+  served (no `stale-if-error` this part) — the client gets the same 502 an
   uncached request would.
-- Poisoned shard mutex: same fail-open stance as L6's limiter (treat as
+- Poisoned shard mutex: same fail-open stance as the middleware part's limiter (treat as
   miss).
 
 ## Testing
@@ -193,7 +190,7 @@ wants purged, and a real purge API belongs with L12's config story.
   shard; byte + entry bounds enforced; `s-maxage`-beats-`max-age`;
   `no-store`/`private`/`Set-Cookie`/`Authorization` exclusions; `no-cache` =
   always-stale; validator comparison (strong, `W/` stripping, `*`);
-  invalidation removes all variants; concurrent hammer (the L6/L10 pattern).
+  invalidation removes all variants; concurrent hammer (the middleware / observability pattern).
 - Wiring: existing 230 stay green; access-log/metrics assertions extend.
 - Live: hit (backend accept count frozen, `X-Cache: HIT`, `Age` grows),
   expiry → miss, ETag → proxy sends `If-None-Match`, backend 304s, client

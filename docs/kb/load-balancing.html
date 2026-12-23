@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 3: Load Balancing</title>
+<title>Ferrum KB — Load Balancing</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,18 +101,18 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 3 of 14 &middot; Load Balancing</div>
+  <div class="eyebrow">Ferrum KB &middot; Load Balancing</div>
   <h1>Load Balancing<br/><span style="font-size:.6em;color:var(--muted)">One route, many servers, seven ways to choose</span></h1>
-  <p class="sub">Level 3 turns each route's single backend address into a <em>pool</em> of servers and chooses one per request. Seven algorithms &mdash; round-robin, weighted-RR, random, least-connections, least-response-time, IP hash, consistent hash &mdash; sit behind one <code>Upstream::pick()</code> call, all grounded in <code>balancer.rs</code>. The linchpin is the RAII <code>Lease</code>: it makes the load-aware counters honest by releasing on <em>every</em> exit path, and gates response-time learning so a failed connect can't teach the proxy to prefer dead servers.</p>
+  <p class="sub">The load balancing part turns each route's single backend address into a <em>pool</em> of servers and chooses one per request. Seven algorithms &mdash; round-robin, weighted-RR, random, least-connections, least-response-time, IP hash, consistent hash &mdash; sit behind one <code>Upstream::pick()</code> call, all grounded in <code>balancer.rs</code>. The linchpin is the RAII <code>Lease</code>: it makes the load-aware counters honest by releasing on <em>every</em> exit path, and gates response-time learning so a failed connect can't teach the proxy to prefer dead servers.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (built it) + curious engineers</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: balancer.rs / router.rs / proxy.rs</span>
     <span class="badge">Reading time: ~24 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a>
-    &nbsp;&middot;&nbsp; <a href="Level-02-Routing.html">&larr; Level 2: Routing</a>
-    &nbsp;&middot;&nbsp; <a href="Level-04-Health-Checks.html">Level 4: Health Checks &rarr;</a>
+    &nbsp;&middot;&nbsp; <a href="routing.html">&larr; Routing</a>
+    &nbsp;&middot;&nbsp; <a href="health-checks.html">Health Checks &rarr;</a>
   </p>
 </header>
 
@@ -127,12 +127,12 @@
   <a href="#stateless">Stateless Algorithms</a>
   <a href="#load-aware">Load-Aware Algorithms</a>
   <a href="#hash-based">Hash-Based Algorithms</a>
-  <a href="#sharing">Arc-Shared Upstreams &amp; the L4 Seam</a>
+  <a href="#sharing">Arc-Shared Upstreams &amp; the Health Checks Seam</a>
   <a href="#code-map">Code Map</a>
   <h2>Compare</h2>
   <a href="#industry">Industry Comparison</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
@@ -140,37 +140,37 @@
 
 <section id="exec-summary">
   <h2>Executive Summary</h2>
-  <p class="lead">Level 2 answered "which pool?"; Level 3 answers "which server in that pool?" &mdash; and does it seven different ways behind a single <code>Upstream::pick()</code> call, with zero new dependencies.</p>
-  <p>The core reshape is small but load-bearing: <code>Route.backend: String</code> becomes <code>Route.upstream: Arc&lt;Upstream&gt;</code>. A single bare <code>host:port</code> is no longer special &mdash; it is just a degenerate 1-member round-robin pool (<code>Upstream::single</code>), so the rest of the code has exactly one path. Every existing route, and all 36 pre-Level-3 tests, keep working unchanged because a <code>host:port</code> route target auto-wraps into a pool (the second of three resolution rules).</p>
+  <p class="lead">The routing part answered "which pool?"; the load balancing part answers "which server in that pool?" &mdash; and does it seven different ways behind a single <code>Upstream::pick()</code> call, with zero new dependencies.</p>
+  <p>The core reshape is small but load-bearing: <code>Route.backend: String</code> becomes <code>Route.upstream: Arc&lt;Upstream&gt;</code>. A single bare <code>host:port</code> is no longer special &mdash; it is just a degenerate 1-member round-robin pool (<code>Upstream::single</code>), so the rest of the code has exactly one path. Every existing route, and all 36 pre-load balancing tests, keep working unchanged because a <code>host:port</code> route target auto-wraps into a pool (the second of three resolution rules).</p>
   <p>The seven algorithms fall into three teaching groups. <strong>Stateless</strong> (round-robin, weighted-RR, random) need no shared per-server state &mdash; an atomic counter or nothing at all. <strong>Load-aware</strong> (least-connections, least-response-time) read live per-server atomics and are the reason the <code>Lease</code> exists. <strong>Hash-based</strong> (IP hash, consistent hash) give client affinity: the same client keeps landing on the same server, cheaply by arithmetic (IP hash) or robustly through a virtual-node ring (consistent hash).</p>
   <p>The <strong>RAII <code>Lease</code></strong> is the design's keystone. Selecting a server hands back a <code>Lease</code> that counts as one in-flight request; releasing that count lives in <code>Drop</code>, not an explicit <code>release()</code> call, so it fires on <em>every</em> exit path &mdash; normal finish, a <code>?</code> bailing out mid-body, task cancellation, panic. A single leaked in-flight count would permanently bias least-connections against a perfectly healthy server. The lease also folds the observed round-trip time into an EWMA, but only after <code>mark_served()</code> &mdash; so a failed (instantly-refused) connect never records a tiny RTT that would trick least-response-time into preferring dead backends.</p>
-  <p>Every <code>Upstream</code> is built once at startup and shared read-only behind an <code>Arc</code>; the only mutation is through interior-mutable atomics, so <code>pick()</code> takes <code>&amp;self</code> and needs no lock &mdash; the same lock-free-shared-config pattern the router used. And Level 3 deliberately left a seam: <code>Server::available()</code> was hardcoded <code>true</code> but already consulted by every selection branch, so Level 4's circuit breaker could snap in with no changes to the <code>select</code> logic.</p>
-  <p>This is a teaching build, and its limits are the lesson. It uses a single sorted hash ring (Ketama-style, 160 vnodes/server), not Maglev; least-connections tolerates a documented one-request race rather than taking a lock; and a dead server is still picked and still yields <code>502</code> &mdash; liveness is Level 4's job. 52 unit tests pass; distributions were live-verified against Python backends.</p>
+  <p>Every <code>Upstream</code> is built once at startup and shared read-only behind an <code>Arc</code>; the only mutation is through interior-mutable atomics, so <code>pick()</code> takes <code>&amp;self</code> and needs no lock &mdash; the same lock-free-shared-config pattern the router used. And the load balancing part deliberately left a seam: <code>Server::available()</code> was hardcoded <code>true</code> but already consulted by every selection branch, so the health checks part's circuit breaker could snap in with no changes to the <code>select</code> logic.</p>
+  <p>This is a teaching build, and its limits are the lesson. It uses a single sorted hash ring (Ketama-style, 160 vnodes/server), not Maglev; least-connections tolerates a documented one-request race rather than taking a lock; and a dead server is still picked and still yields <code>502</code> &mdash; liveness is the health checks part's job. 52 unit tests pass; distributions were live-verified against Python backends.</p>
 </section>
 
 <section id="big-picture">
   <h2>The Big Picture</h2>
-  <p class="lead">Level 3 inserts exactly one step into the request path: between "route matched" and "connect to backend", the proxy now calls <code>upstream.pick(client_ip)</code> to choose a specific server.</p>
+  <p class="lead">The load balancing part inserts exactly one step into the request path: between "route matched" and "connect to backend", the proxy now calls <code>upstream.pick(client_ip)</code> to choose a specific server.</p>
   <p>The router still does match logic only &mdash; it answers "which pool?" and returns an <code>Arc&lt;Upstream&gt;</code>. The balancer answers "which server in it?". That clean split is why <code>router.rs</code> barely changed: its <code>find()</code> just returns <code>Option&lt;&amp;Arc&lt;Upstream&gt;&gt;</code> instead of a backend string. The pick produces a <code>Lease</code>, the proxy connects to <code>lease.addr()</code>, forwards, and when the lease drops the per-server counters settle up.</p>
   <figure>
 <pre class="mermaid">
 flowchart LR
-  C["Client"] --> A["Accept + parse<br/>(Level 1)"]
-  A --> R["Route match<br/>(Level 2)<br/>returns Arc of Upstream"]
-  R --> P["pick(client_ip)<br/>select server + take Lease<br/>THIS LEVEL"]
+  C["Client"] --> A["Accept + parse<br/>(core networking)"]
+  A --> R["Route match<br/>(routing)<br/>returns Arc of Upstream"]
+  R --> P["pick(client_ip)<br/>select server + take Lease<br/>THIS PART"]
   P --> K["connect(lease.addr())"]
   K -->|"ok"| F["Forward + stream response<br/>mark_served()"]
-  K -->|"connect fail"| E502["502 (dead server<br/>still picked — L4 fixes)"]
+  K -->|"connect fail"| E502["502 (dead server<br/>still picked — health checks fixes)"]
   F --> D["Drop Lease:<br/>inflight-- always,<br/>record RTT if served"]
   D --> C
   style P fill:#1a8ae5,color:#fff,stroke:#0b1626
   style D fill:#bcd8f5,stroke:#0b1626
   style E502 fill:#d98a8a,color:#fff,stroke:#0b1626
 </pre>
-<figcaption>Where Level 3 lives. The one new stage is <code>pick()</code> (highlighted); everything downstream flows through the <code>Lease</code>, whose <code>Drop</code> keeps the load-aware counters honest.</figcaption>
+<figcaption>Where the load balancing part lives. The one new stage is <code>pick()</code> (highlighted); everything downstream flows through the <code>Lease</code>, whose <code>Drop</code> keeps the load-aware counters honest.</figcaption>
   </figure>
   <div class="callout analogy">
-    <strong>Analogy:</strong> a route is like a phone number for a whole department; Level 2 dials the department. Level 3 is the receptionist who decides <em>which desk</em> in that department picks up &mdash; round-robin (next desk in line), least-connections (whoever's least busy), or IP hash (always the same desk for the same caller, so they don't have to re-explain themselves). The <code>Lease</code> is the sticky note on the desk saying "one call in progress here" &mdash; and it comes off the moment the call ends, no matter how the call ends.
+    <strong>Analogy:</strong> a route is like a phone number for a whole department; the routing part dials the department. The load balancing part is the receptionist who decides <em>which desk</em> in that department picks up &mdash; round-robin (next desk in line), least-connections (whoever's least busy), or IP hash (always the same desk for the same caller, so they don't have to re-explain themselves). The <code>Lease</code> is the sticky note on the desk saying "one call in progress here" &mdash; and it comes off the moment the call ends, no matter how the call ends.
   </div>
 </section>
 
@@ -192,7 +192,7 @@ flowchart LR
     <p>A route's target resolves in a strict order (in <code>main.rs</code> / route wiring), which is what preserves backward compatibility:</p>
     <ol class="flow">
       <li><strong>Declared name:</strong> the target matches a <code>--upstream</code> name &rarr; bind to that pool.</li>
-      <li><strong>Auto-wrap:</strong> otherwise it parses as <code>host:port</code> &rarr; wrap it as a single-server <code>rr</code> pool via <code>Upstream::single</code>. This is what lets every pre-Level-3 invocation and all 36 old tests keep working unchanged &mdash; a lone backend is genuinely just a 1-member pool.</li>
+      <li><strong>Auto-wrap:</strong> otherwise it parses as <code>host:port</code> &rarr; wrap it as a single-server <code>rr</code> pool via <code>Upstream::single</code>. This is what lets every pre-load balancing invocation and all 36 old tests keep working unchanged &mdash; a lone backend is genuinely just a 1-member pool.</li>
       <li><strong>Error:</strong> otherwise &rarr; startup error <code>unknown upstream "x"</code> and exit 1.</li>
     </ol>
     <p>The shape check <code>is_host_port</code> splits the port off from the <em>right</em>, so IPv6 hosts survive (<code>[::1]:8080</code> &rarr; host <code>[::1]</code>, port <code>8080</code>). It validates shape only; DNS resolution happens at connect time.</p>
@@ -214,19 +214,19 @@ flowchart LR
 
 <section id="lease">
   <h2>The RAII Lease</h2>
-  <p class="lead">This is the level's keystone. A <code>Lease</code> is an RAII handle to a picked server: holding it counts as one in-flight request, and releasing that count lives in <code>Drop</code> &mdash; never an explicit call. That single design choice is the whole reason the type exists.</p>
+  <p class="lead">This is the part's keystone. A <code>Lease</code> is an RAII handle to a picked server: holding it counts as one in-flight request, and releasing that count lives in <code>Drop</code> &mdash; never an explicit call. That single design choice is the whole reason the type exists.</p>
 
   <article class="concept">
     <h3>Why release must live in <code>Drop</code></h3>
     <p>Two algorithms are <em>load-aware</em>: least-connections reads a per-server <code>inflight</code> count, least-response-time reads a per-server EWMA. Those counters only stay honest if every increment is paired with exactly one decrement &mdash; <strong>including on the error paths</strong>. An explicit <code>release()</code> call is always one early <code>return</code>, one <code>?</code>-propagation, or one task cancellation away from being skipped. So <code>Lease::new</code> does <code>inflight.fetch_add(1, Relaxed)</code> and <code>impl Drop for Lease</code> does <code>inflight.fetch_sub(1, Relaxed)</code>, which the Rust compiler runs on <em>every</em> exit path.</p>
-    <div class="callout danger"><strong>The leak this prevents (quiz Q1):</strong> suppose release were an explicit call at the end of <code>serve_one</code>, and the request bails out mid-body via <code>?</code> after a read error. The <code>fetch_sub</code> never runs, so that server's <code>inflight</code> is now permanently one too high. Under least-connections, the scan sees a phantom in-flight request forever and steers traffic <em>away</em> from that server &mdash; a perfectly <em>healthy</em> server, penalized by a counter that never came back down. Every leaked request makes it worse. This is precisely the bug the RAII design exists to make impossible, and test #6 (<code>lease_releases_on_every_path</code>) asserts the counter returns to 0 after an early return.</div>
+    <div class="callout danger"><strong>The leak this prevents (question 1):</strong> suppose release were an explicit call at the end of <code>serve_one</code>, and the request bails out mid-body via <code>?</code> after a read error. The <code>fetch_sub</code> never runs, so that server's <code>inflight</code> is now permanently one too high. Under least-connections, the scan sees a phantom in-flight request forever and steers traffic <em>away</em> from that server &mdash; a perfectly <em>healthy</em> server, penalized by a counter that never came back down. Every leaked request makes it worse. This is precisely the bug the RAII design exists to make impossible, and test #6 (<code>lease_releases_on_every_path</code>) asserts the counter returns to 0 after an early return.</div>
   </article>
 
   <article class="concept">
     <h3>The <code>served</code> gate: don't let dead servers look fast</h3>
     <p>The lease also records round-trip time into the server's EWMA on drop &mdash; but <strong>only</strong> after <code>mark_served()</code> has been called (which <code>proxy.rs</code> does after a successful connect + forward). The gate is a plain <code>served: bool</code> field, checked in <code>Drop</code> before <code>record_rtt(started.elapsed())</code> fires.</p>
     <p>Why gate it? Because the fastest possible way to "respond" is to <em>refuse the connection instantly</em>. If a failed, instantly-refused connect recorded its tiny RTT into the EWMA, least-response-time would <em>learn to prefer the dead server</em> &mdash; it appears to have the lowest response time in the pool. The <code>served</code> gate ensures only a real, completed exchange teaches the EWMA anything. (Samples are also floored at 1µs so a genuinely fast reply can never masquerade as the <code>0</code> = "untried" sentinel.)</p>
-    <div class="callout warn"><strong>This is quiz Q2.</strong> The in-flight decrement is <em>unconditional</em> (it must fall no matter what), but the RTT record is <em>conditional</em> on <code>served</code>. Two different rules for two different fields, both enforced in the same <code>Drop</code> body.</div>
+    <div class="callout warn"><strong>This is question 2.</strong> The in-flight decrement is <em>unconditional</em> (it must fall no matter what), but the RTT record is <em>conditional</em> on <code>served</code>. Two different rules for two different fields, both enforced in the same <code>Drop</code> body.</div>
   </article>
 
   <figure>
@@ -267,13 +267,13 @@ sequenceDiagram
   <article class="concept">
     <h3>Round Robin &mdash; the atomic counter</h3>
     <p>The sensible default. One shared <code>cursor: AtomicUsize</code>; each pick does <code>cursor.fetch_add(1, Relaxed) % n</code> and cycles through servers in order. Over four picks of a 3-server pool the sequence is <code>0,1,2,0</code> (test #1). Complexity: <strong>O(1)</strong>, one atomic.</p>
-    <p><strong>Why <code>Relaxed</code> (quiz Q3)?</strong> We want a distinct-ish index, not a synchronization edge. Round-robin has no data that a later thread must observe in a particular order &mdash; the counter <em>is</em> the whole state, and <code>fetch_add</code> is atomic regardless of ordering. <code>SeqCst</code> would impose a global total order across all atomics in the program and cost a memory fence, buying nothing here: two racing picks might still land on the same index under either ordering, and that's fine. <code>Relaxed</code> is the honest expression of "I need atomicity, not ordering."</p>
+    <p><strong>Why <code>Relaxed</code> (question 3)?</strong> We want a distinct-ish index, not a synchronization edge. Round-robin has no data that a later thread must observe in a particular order &mdash; the counter <em>is</em> the whole state, and <code>fetch_add</code> is atomic regardless of ordering. <code>SeqCst</code> would impose a global total order across all atomics in the program and cost a memory fence, buying nothing here: two racing picks might still land on the same index under either ordering, and that's fine. <code>Relaxed</code> is the honest expression of "I need atomicity, not ordering."</p>
   </article>
 
   <article class="concept">
     <h3>Weighted Round Robin &mdash; pre-expanded index vector</h3>
     <p>Weights are expanded <em>once at startup</em> into an index vector: weights <code>5:1</code> become <code>[0,0,0,0,0,1]</code>. A pick is then plain round-robin over that vector (<code>cursor.fetch_add(1) % wrr_index.len()</code>, then index into it). Complexity: <strong>O(1)</strong> pick, <strong>O(sum of weights)</strong> memory. Test #2 confirms the 5:1 ratio holds over 100 picks.</p>
-    <div class="callout warn"><strong>Bursty vs. smooth (quiz Q4):</strong> the simple expansion produces a <em>bursty</em> run &mdash; <code>AAAAAB</code> for 5:1, i.e. five consecutive hits on A, then one on B. Nginx uses <em>smooth</em> weighted round-robin, which interleaves (roughly <code>AABAAB</code>) so the heavy server isn't hammered in a contiguous streak. When does the difference matter? Under high concurrency with slow requests, a bursty run can transiently pile several simultaneous requests onto A before B gets any &mdash; a momentary imbalance smooth WRR avoids. We keep the simple expansion because the burst is harmless for a teaching proxy and the array makes the weighting visually obvious.</div>
+    <div class="callout warn"><strong>Bursty vs. smooth (question 4):</strong> the simple expansion produces a <em>bursty</em> run &mdash; <code>AAAAAB</code> for 5:1, i.e. five consecutive hits on A, then one on B. Nginx uses <em>smooth</em> weighted round-robin, which interleaves (roughly <code>AABAAB</code>) so the heavy server isn't hammered in a contiguous streak. When does the difference matter? Under high concurrency with slow requests, a bursty run can transiently pile several simultaneous requests onto A before B gets any &mdash; a momentary imbalance smooth WRR avoids. We keep the simple expansion because the burst is harmless for a teaching proxy and the array makes the weighting visually obvious.</div>
   </article>
 
   <article class="concept">
@@ -290,7 +290,7 @@ sequenceDiagram
   <article class="concept">
     <h3>Least Connections &mdash; O(n) inflight scan</h3>
     <p>Scan all servers, pick the one with the fewest in-flight requests (<code>min_by_key(|s| s.inflight())</code>); ties go to the lower index. The <code>inflight</code> count is exactly what the <code>Lease</code> bumps and drops. Complexity: <strong>O(n)</strong>, per-server <code>AtomicUsize</code>. Tests #4 and #5 confirm it picks the idle server while leases are held and rebalances once they drop.</p>
-    <div class="callout warn"><strong>The documented race (quiz Q8):</strong> two tasks scanning at the same instant can both see the same server as least-loaded and both pick it, briefly over-loading it by one request. This is <em>acceptable</em>: the error is one request deep and self-corrects on the very next pick (the just-picked server's <code>inflight</code> is now higher). The fix &mdash; a lock around the scan-and-pick &mdash; would serialize <em>every request</em> through a single mutex, destroying the concurrency the whole proxy exists to provide. Living with a one-request transient beats serializing the hot path. That trade-off is the lesson.</div>
+    <div class="callout warn"><strong>The documented race (question 8):</strong> two tasks scanning at the same instant can both see the same server as least-loaded and both pick it, briefly over-loading it by one request. This is <em>acceptable</em>: the error is one request deep and self-corrects on the very next pick (the just-picked server's <code>inflight</code> is now higher). The fix &mdash; a lock around the scan-and-pick &mdash; would serialize <em>every request</em> through a single mutex, destroying the concurrency the whole proxy exists to provide. Living with a one-request transient beats serializing the hot path. That trade-off is the lesson.</div>
   </article>
 
   <article class="concept">
@@ -307,19 +307,19 @@ sequenceDiagram
 
   <article class="concept">
     <h3>The shared hasher: hand-written FNV-1a</h3>
-    <p>Both algorithms hash with an explicit <strong>FNV-1a</strong> (64-bit) written out in ~6 lines, <em>not</em> <code>std</code>'s <code>DefaultHasher</code>. Two reasons (quiz Q7): (1) FNV's arithmetic is visible and teachable &mdash; XOR the byte, multiply by the prime, repeat; and (2) <code>DefaultHasher</code>'s output is <em>explicitly unspecified across Rust versions</em>, so a routine toolchain upgrade could silently remap every client to a different server, quietly breaking affinity for the whole fleet. A named, fixed algorithm keeps affinity stable forever. The client IP is hashed by its raw octets (4 for v4, 16 for v6), avoiding textual quirks like <code>::1</code> vs its expanded form mapping differently.</p>
+    <p>Both algorithms hash with an explicit <strong>FNV-1a</strong> (64-bit) written out in ~6 lines, <em>not</em> <code>std</code>'s <code>DefaultHasher</code>. Two reasons (question 7): (1) FNV's arithmetic is visible and teachable &mdash; XOR the byte, multiply by the prime, repeat; and (2) <code>DefaultHasher</code>'s output is <em>explicitly unspecified across Rust versions</em>, so a routine toolchain upgrade could silently remap every client to a different server, quietly breaking affinity for the whole fleet. A named, fixed algorithm keeps affinity stable forever. The client IP is hashed by its raw octets (4 for v4, 16 for v6), avoiding textual quirks like <code>::1</code> vs its expanded form mapping differently.</p>
   </article>
 
   <article class="concept">
     <h3>IP Hash &mdash; affinity by arithmetic accident</h3>
     <p><code>hash(client_ip) % n</code>. The same IP hashes to the same index &mdash; <em>as long as <code>n</code> never changes</em>. Complexity: <strong>O(1)</strong>, no state. Test #8 confirms stability for one IP; test #9 confirms a range of IPs spreads across all servers.</p>
-    <div class="callout danger"><strong>The modulo-rehash disaster (quiz Q5):</strong> when <code>n</code> goes from 4 to 3, the divisor in <code>hash % n</code> changes, so <em>almost every</em> client's result changes &mdash; roughly <strong>3/4 of clients move</strong> to a different server, not just the 1/4 that lived on the removed server. Every remapped client loses its session affinity at once. For a cache pool this is a thundering herd of misses; for sticky sessions it's a mass logout. This fragility is exactly what consistent hashing was invented to fix, and test #11 asserts plain IP hash keeps <strong>&lt; 40%</strong> of keys on their original server under a 4&rarr;3 change.</div>
+    <div class="callout danger"><strong>The modulo-rehash disaster (question 5):</strong> when <code>n</code> goes from 4 to 3, the divisor in <code>hash % n</code> changes, so <em>almost every</em> client's result changes &mdash; roughly <strong>3/4 of clients move</strong> to a different server, not just the 1/4 that lived on the removed server. Every remapped client loses its session affinity at once. For a cache pool this is a thundering herd of misses; for sticky sessions it's a mass logout. This fragility is exactly what consistent hashing was invented to fix, and test #11 asserts plain IP hash keeps <strong>&lt; 40%</strong> of keys on their original server under a 4&rarr;3 change.</div>
   </article>
 
   <article class="concept">
     <h3>Consistent Hash &mdash; the virtual-node ring</h3>
     <p>Place <code>VNODES_PER_SERVER = 160</code> virtual nodes per real server onto a <code>u64</code> ring by hashing <code>"addr#vnode_index"</code> with the same FNV-1a. Sort the <code>Vec&lt;(u64, usize)&gt;</code> once by hash. To pick: hash the client, binary-search (<code>partition_point</code>) for the first ring entry with hash &ge; the client's, and walk clockwise (wrapping to 0) to the first available server. Complexity: <strong>O(log(n&middot;v))</strong> lookup, sorted ring of <code>n&times;160</code> entries.</p>
-    <p><strong>Why 160 vnodes (quiz Q6)?</strong> If each server owned just <em>one</em> point on the ring, two problems appear: the arcs between points would be wildly uneven (one server might own a huge span and get most traffic), and removing a server would dump its entire single arc onto exactly one neighbor. Scattering 160 vnodes per server across the ring makes each server's total ownership close to <code>1/n</code> (smooth distribution), and removal orphans only the ~1/n of keys on <em>that</em> server's vnodes, redistributed among <em>many</em> neighbors rather than one. With 1 vnode per server, consistent hashing degrades toward the same imbalance and single-neighbor dumping it was meant to avoid.</p>
+    <p><strong>Why 160 vnodes (question 6)?</strong> If each server owned just <em>one</em> point on the ring, two problems appear: the arcs between points would be wildly uneven (one server might own a huge span and get most traffic), and removing a server would dump its entire single arc onto exactly one neighbor. Scattering 160 vnodes per server across the ring makes each server's total ownership close to <code>1/n</code> (smooth distribution), and removal orphans only the ~1/n of keys on <em>that</em> server's vnodes, redistributed among <em>many</em> neighbors rather than one. With 1 vnode per server, consistent hashing degrades toward the same imbalance and single-neighbor dumping it was meant to avoid.</p>
     <div class="callout"><strong>The headline result:</strong> under the identical 4&rarr;3 change, consistent hashing keeps <strong>&ge; 70%</strong> of keys on their original server (theory says ~75%; the 70% bound leaves headroom for vnode imbalance), versus IP hash's <strong>&lt; 40%</strong>. Test #11 asserts <em>both</em> numbers &mdash; the contrast is the lesson, and a one-sided assertion would pass even if the ring were secretly behaving like modulo.</div>
   </article>
 
@@ -346,8 +346,8 @@ flowchart TD
 </section>
 
 <section id="sharing">
-  <h2>Arc-Shared Upstreams &amp; the L4 Seam</h2>
-  <p class="lead">Every <code>Upstream</code> is built once at startup and shared read-only behind an <code>Arc</code>. And every selection routes only among <em>available</em> servers &mdash; a seam that was hardcoded <code>true</code> at Level 3 so Level 4 could fill it with zero call-site changes.</p>
+  <h2>Arc-Shared Upstreams &amp; the Health Checks Seam</h2>
+  <p class="lead">Every <code>Upstream</code> is built once at startup and shared read-only behind an <code>Arc</code>. And every selection routes only among <em>available</em> servers &mdash; a seam that was hardcoded <code>true</code> at the load balancing part so the health checks part could fill it with zero call-site changes.</p>
 
   <article class="concept">
     <h3>Lock-free sharing via <code>Arc&lt;Upstream&gt;</code></h3>
@@ -355,20 +355,20 @@ flowchart TD
   </article>
 
   <article class="concept">
-    <h3>The Level 4 seam: <code>Server::available()</code></h3>
-    <p>Every selection branch filters on <code>Server::available()</code>. At Level 3 it is hardcoded to return <code>true</code>, so nothing is filtered &mdash; a genuinely dead backend is still picked and still yields <code>502</code>. The O(1) algorithms express the filter through a helper <code>first_available_from(start)</code>: a linear probe from the chosen index, wrapping, for the first available server. With everything available, the first probe always succeeds, so O(1) stays O(1); the loop is <em>latent</em>, waiting for Level 4. The O(n) scans simply add <code>.filter(|s| s.available())</code>, and consistent hash walks the ring past unavailable servers.</p>
-    <div class="callout analogy"><strong>Why leave a seam instead of building it later?</strong> Because retrofitting a filter into seven algorithms after the fact is where bugs breed &mdash; you'd inevitably miss a branch. By threading <code>available()</code> through <em>every</em> selection path up front (even as a no-op), Level 4 only had to flip one function's body from <code>true</code> to <code>breaker.allows_traffic()</code>. The end-to-end test confirms the seam works today: <code>rr</code> over <code>[alive, dead]</code> alternates <code>200 502</code> &mdash; the dead server is still picked, proving the filter is wired and merely disabled.</div>
+    <h3>The health checks part seam: <code>Server::available()</code></h3>
+    <p>Every selection branch filters on <code>Server::available()</code>. At the load balancing part it is hardcoded to return <code>true</code>, so nothing is filtered &mdash; a genuinely dead backend is still picked and still yields <code>502</code>. The O(1) algorithms express the filter through a helper <code>first_available_from(start)</code>: a linear probe from the chosen index, wrapping, for the first available server. With everything available, the first probe always succeeds, so O(1) stays O(1); the loop is <em>latent</em>, waiting for the health checks part. The O(n) scans simply add <code>.filter(|s| s.available())</code>, and consistent hash walks the ring past unavailable servers.</p>
+    <div class="callout analogy"><strong>Why leave a seam instead of building it later?</strong> Because retrofitting a filter into seven algorithms after the fact is where bugs breed &mdash; you'd inevitably miss a branch. By threading <code>available()</code> through <em>every</em> selection path up front (even as a no-op), the health checks part only had to flip one function's body from <code>true</code> to <code>breaker.allows_traffic()</code>. The end-to-end test confirms the seam works today: <code>rr</code> over <code>[alive, dead]</code> alternates <code>200 502</code> &mdash; the dead server is still picked, proving the filter is wired and merely disabled.</div>
   </article>
 </section>
 
 <section id="code-map">
   <h2>Code Map</h2>
-  <p class="lead">What Level 3 added or changed, verified against <code>rproxy/src/</code>.</p>
+  <p class="lead">What the load balancing part added or changed, verified against <code>rproxy/src/</code>.</p>
   <table>
     <thead><tr><th>File / item</th><th>New?</th><th>Responsibility</th></tr></thead>
     <tbody>
       <tr><td><code>balancer.rs</code> &middot; <code>Algorithm</code></td><td>NEW</td><td>The 7-variant enum plus <code>tag()</code> / <code>from_tag()</code> and <code>uses_weight()</code>.</td></tr>
-      <tr><td><code>balancer.rs</code> &middot; <code>Server</code></td><td>NEW</td><td>Immutable <code>addr</code> + <code>inflight: AtomicUsize</code> + <code>ewma_us: AtomicU64</code>; <code>available()</code> (L4 seam), <code>record_rtt</code> (EWMA fold).</td></tr>
+      <tr><td><code>balancer.rs</code> &middot; <code>Server</code></td><td>NEW</td><td>Immutable <code>addr</code> + <code>inflight: AtomicUsize</code> + <code>ewma_us: AtomicU64</code>; <code>available()</code> (health checks seam), <code>record_rtt</code> (EWMA fold).</td></tr>
       <tr><td><code>balancer.rs</code> &middot; <code>Upstream</code></td><td>NEW</td><td>Named pool: servers, algorithm, <code>cursor</code>, <code>wrr_index</code>, <code>ring</code>; <code>select()</code> (the 7 branches), <code>pick()</code> (returns a <code>Lease</code>).</td></tr>
       <tr><td><code>balancer.rs</code> &middot; <code>Lease&lt;'a&gt;</code></td><td>NEW</td><td>RAII handle: <code>new</code> bumps inflight; <code>Drop</code> releases it unconditionally + records RTT if <code>served</code>; <code>mark_served</code>, <code>addr</code>.</td></tr>
       <tr><td><code>balancer.rs</code> &middot; <code>fnv1a</code> / <code>hash_ip</code></td><td>NEW</td><td>Hand-written FNV-1a and IP-octet hashing, shared by IP hash and the ring.</td></tr>
@@ -380,7 +380,7 @@ flowchart TD
       <tr><td><code>main.rs</code> + CLI</td><td>changed</td><td><code>--upstream NAME=SPEC</code> parsing; 3-rule route resolution; startup validation with exit 1.</td></tr>
     </tbody>
   </table>
-  <div class="callout warn"><strong>A note on later-level drift:</strong> the shipped <code>balancer.rs</code> now also carries a per-server <code>Breaker</code> (Level 4), a <code>HealthConfig</code>, and a connection <code>idle</code> pool with <code>PoolConfig</code> (Level 7). Those are <em>not</em> Level 3 &mdash; this page describes the Level 3 constructs only. The Level 3 mechanisms (RR cursor, WRR expansion, xorshift Random, LC/LRT scans, FNV-1a IP hash, the 160-vnode ring, and the RAII <code>Lease</code> with its <code>served</code> gate) are all present and verified against the current file; <code>Server::available()</code> today reads the breaker rather than the literal <code>true</code> it held at Level 3.</div>
+  <div class="callout warn"><strong>A note on drift in later parts:</strong> the shipped <code>balancer.rs</code> now also carries a per-server <code>Breaker</code> (health checks), a <code>HealthConfig</code>, and a connection <code>idle</code> pool with <code>PoolConfig</code> (performance). Those are <em>not</em> this page describes the load balancing part constructs only. The load balancing part mechanisms (RR cursor, WRR expansion, xorshift Random, LC/LRT scans, FNV-1a IP hash, the 160-vnode ring, and the RAII <code>Lease</code> with its <code>served</code> gate) are all present and verified against the current file; <code>Server::available()</code> today reads the breaker rather than the literal <code>true</code> it held at the load balancing part.</div>
 </section>
 
 <section id="industry">
@@ -396,12 +396,12 @@ flowchart TD
       <tr><td><strong>Ferrum (ours)</strong></td><td>All 7: rr, wrr (<em>bursty</em>), rand, lc, lrt, iphash, chash.</td><td>Single sorted FNV-1a ring, 160 vnodes/server (Ketama-like). IP hash is plain modulo.</td><td>Teaching-first: simple weight expansion, one hash ring (not Maglev), documented LC race instead of a lock, no cookie affinity.</td></tr>
     </tbody>
   </table>
-  <div class="callout"><strong>The honest trade-off:</strong> our algorithm menu is genuinely the same list the big proxies offer, and our consistent-hash ring is the same Ketama idea nginx/HAProxy expose. Where we stop short, deliberately: weighted RR is <em>bursty</em> (nginx smooths it), the ring is a single sorted <code>Vec</code> (Envoy's Maglev has tighter disruption guarantees and O(1) lookup), least-connections tolerates a one-request race rather than locking, and there is no cookie-based session affinity (that needs header rewriting from Level 5 and middleware from Level 6). Each simplification is a lesson about the mechanism underneath, not a claim to production parity. As of 2026, nginx's <code>random two</code> (power-of-two-choices) is stock OSS; Envoy's Maglev remains its distinguishing consistent-hash implementation.</div>
+  <div class="callout"><strong>The honest trade-off:</strong> our algorithm menu is genuinely the same list the big proxies offer, and our consistent-hash ring is the same Ketama idea nginx/HAProxy expose. Where we stop short, deliberately: weighted RR is <em>bursty</em> (nginx smooths it), the ring is a single sorted <code>Vec</code> (Envoy's Maglev has tighter disruption guarantees and O(1) lookup), least-connections tolerates a one-request race rather than locking, and there is no cookie-based session affinity (that needs header rewriting from the proxy headers part and middleware from middleware). Each simplification is a lesson about the mechanism underneath, not a claim to production parity. As of 2026, nginx's <code>random two</code> (power-of-two-choices) is stock OSS; Envoy's Maglev remains its distinguishing consistent-hash implementation.</div>
 </section>
 
 <section id="quiz">
-  <h2>Quiz</h2>
-  <p class="lead">Copied verbatim from PROGRESS.md (<code>### Level 3 quiz</code>). Vessey answers these before Level 4 &mdash; no answers provided here.</p>
+  <h2>Questions</h2>
+  <p class="lead">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
   <div class="qa">
     <ol>
       <li><code>Lease</code> releases the in-flight count in <code>Drop</code> rather than an explicit <code>release()</code> call. Give a concrete request flow where an explicit call would leak the counter, and explain why the leak specifically penalizes a <em>healthy</em> server under least-connections.</li>
@@ -447,7 +447,7 @@ flowchart TD
       <tr><td>Default algorithm</td><td><code>rr</code></td><td>Used when the spec omits a tag.</td></tr>
       <tr><td>Default weight</td><td>1</td><td>When no <code>*N</code> suffix is given.</td></tr>
       <tr><td>Atomic ordering</td><td><code>Relaxed</code></td><td>Everywhere &mdash; counters guide a heuristic, not protect data.</td></tr>
-      <tr><td>Unit tests</td><td>52</td><td>36 pre-existing kept green + 16 new (Level 3 total).</td></tr>
+      <tr><td>Unit tests</td><td>52</td><td>36 pre-existing kept green + 16 new (load balancing total).</td></tr>
     </tbody>
   </table>
 
@@ -474,7 +474,7 @@ flowchart TD
       <tr><td><strong>Virtual node (vnode)</strong></td><td>One of 160 ring points per server, scattering its ownership for even load and cheap removal.</td></tr>
       <tr><td><strong>Consistent hashing</strong></td><td>Ring-based affinity where changing the server set moves only ~1/n of keys.</td></tr>
       <tr><td><strong>Relaxed ordering</strong></td><td>Atomic access with no cross-thread ordering guarantee &mdash; atomicity only.</td></tr>
-      <tr><td><strong>L4 seam</strong></td><td><code>Server::available()</code>, hardcoded <code>true</code> at L3, filtered by every branch so L4 could enable ejection with no call-site changes.</td></tr>
+      <tr><td><strong>Health checks seam</strong></td><td><code>Server::available()</code>, hardcoded <code>true</code> at load balancing, filtered by every branch so health checks could enable ejection with no call-site changes.</td></tr>
     </tbody>
   </table>
 </section>
@@ -483,8 +483,8 @@ flowchart TD
 </div>
 
 <footer>
-  <p>Ferrum KB &mdash; Level 3: Load Balancing &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy. Verified against <code>rproxy/src/balancer.rs</code>, <code>router.rs</code>, <code>proxy.rs</code> and PROGRESS.md. Comparisons to nginx / Apache httpd / HAProxy / Envoy reflect their architecture as of 2026 and are qualified where uncertain.</p>
+  <p>Ferrum KB &mdash; Load Balancing</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

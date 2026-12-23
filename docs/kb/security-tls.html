@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 8: Security & TLS</title>
+<title>Ferrum KB — Security & TLS</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,18 +101,18 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 8 of 14 &middot; Security &amp; TLS</div>
+  <div class="eyebrow">Ferrum KB &middot; Security &amp; TLS</div>
   <h1>Security &amp; TLS<br/><span style="font-size:.6em;color:var(--muted)">The one place we stop building from scratch &mdash; and everything around the crypto that is still ours</span></h1>
-  <p class="sub">Level 8 gives Ferrum a lock on the front door and a bouncer beside it. TLS termination arrives through <code>rustls</code> + <code>tokio-rustls</code> &mdash; the single deliberate library exception in a from-scratch course, because hand-rolling crypto is this level's named mistake #1. But the crypto is the small part. The interesting engineering is <em>around</em> it: where the handshake runs (inside the spawned task, never the accept loop), how long it may take, a global-plus-per-IP connection limiter released by RAII, hand-rolled CIDR allow/deny, and body/header caps enforced mid-stream. All of it rides Level 1's <code>Conn&lt;S&gt;</code> seam for free.</p>
+  <p class="sub">The security and TLS part gives Ferrum a lock on the front door and a bouncer beside it. TLS termination arrives through <code>rustls</code> + <code>tokio-rustls</code> &mdash; the single deliberate library exception in a from-scratch course, because hand-rolling crypto is this part's named mistake #1. But the crypto is the small part. The interesting engineering is <em>around</em> it: where the handshake runs (inside the spawned task, never the accept loop), how long it may take, a global-plus-per-IP connection limiter released by RAII, hand-rolled CIDR allow/deny, and body/header caps enforced mid-stream. All of it rides the core networking part's <code>Conn&lt;S&gt;</code> seam for free.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (revising the build)</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: TLS, mTLS, conn limits, CIDR, body/header caps</span>
     <span class="badge">Reading time: ~26 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-07-Performance.html">&larr; Level 7: Performance</a> &nbsp;&middot;&nbsp;
-    <a href="Level-09-OS-Internals.html">Level 9: OS Internals &rarr;</a>
+    <a href="performance.html">&larr; Performance</a> &nbsp;&middot;&nbsp;
+    <a href="os-internals.html">OS Internals &rarr;</a>
   </p>
 </header>
 
@@ -133,7 +133,7 @@
   <h2>Compare</h2>
   <a href="#industry">How the Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
@@ -141,16 +141,16 @@
 <section id="exec-summary">
   <h2>Executive Summary</h2>
   <p class="lead">Encrypt the transport, then armor the front door &mdash; and own everything except the crypto itself.</p>
-  <p>Level 8 has two halves, both drawn from the knowledge base's own framing. The first is <strong>encrypted transport</strong>: TLS termination and mutual TLS. The second is <strong>armored defaults</strong> &mdash; the "front door" hardening that answers slowloris, resource exhaustion, and known-bad sources. This is the one level where "from scratch" deliberately stops at the library boundary. Building your own crypto or hand-rolling certificate parsing is listed as this level's mistake #1, because the failure mode is not a visible bug &mdash; it is a silent loss of confidentiality.</p>
-  <p>TLS termination comes from <code>rustls</code> + <code>tokio-rustls</code> (<code>tls.rs</code>), with the crypto provider pinned to <strong><code>ring</code></strong> rather than the <code>aws-lc-rs</code> default: a far lighter build with no cmake/NASM toolchain. These are the first new dependencies since Level 2's <code>regex</code>. The protocol floor is TLS 1.2 with 1.3 preferred, and there is deliberately no knob to go lower &mdash; rustls does not implement SSLv3 or TLS 1.0/1.1 <em>at all</em>. ALPN is pinned to <code>http/1.1</code> because this proxy speaks exactly one protocol and saying so in the handshake is more honest than negotiating h2 and then failing to parse it.</p>
-  <p>Levels 1&ndash;7 run over TLS <strong>completely unchanged</strong>, because Level 1 made <code>Conn&lt;S&gt;</code> generic over <code>S: AsyncRead + AsyncWrite + Unpin</code> instead of concrete over <code>TcpStream</code>, and <code>tokio_rustls::server::TlsStream</code> satisfies both. Seven levels later, that one decision <em>is</em> this level's entire integration cost: only <code>handle_client</code> and <code>serve_one</code> were generic-ized to pay it off.</p>
-  <p>The most important decision in the level is not about rustls at all: the handshake runs <strong>inside the spawned per-connection task, never in the accept loop</strong>. Awaiting it in the accept loop would let one client that sends a single <code>ClientHello</code> byte stall <em>every</em> new connection process-wide &mdash; a one-attacker total denial of service that passes every functional test. A <code>TLS_HANDSHAKE_TIMEOUT</code> of 10s bounds it, because otherwise slowloris just moves one layer down.</p>
+  <p>The security and TLS part has two halves, both drawn from the knowledge base's own framing. The first is <strong>encrypted transport</strong>: TLS termination and mutual TLS. The second is <strong>armored defaults</strong> &mdash; the "front door" hardening that answers slowloris, resource exhaustion, and known-bad sources. This is the one part where "from scratch" deliberately stops at the library boundary. Building your own crypto or hand-rolling certificate parsing is listed as this part's mistake #1, because the failure mode is not a visible bug &mdash; it is a silent loss of confidentiality.</p>
+  <p>TLS termination comes from <code>rustls</code> + <code>tokio-rustls</code> (<code>tls.rs</code>), with the crypto provider pinned to <strong><code>ring</code></strong> rather than the <code>aws-lc-rs</code> default: a far lighter build with no cmake/NASM toolchain. These are the first new dependencies since the routing part's <code>regex</code>. The protocol floor is TLS 1.2 with 1.3 preferred, and there is deliberately no knob to go lower &mdash; rustls does not implement SSLv3 or TLS 1.0/1.1 <em>at all</em>. ALPN is pinned to <code>http/1.1</code> because this proxy speaks exactly one protocol and saying so in the handshake is more honest than negotiating h2 and then failing to parse it.</p>
+  <p>Core networking to performance run over TLS <strong>completely unchanged</strong>, because the core networking part made <code>Conn&lt;S&gt;</code> generic over <code>S: AsyncRead + AsyncWrite + Unpin</code> instead of concrete over <code>TcpStream</code>, and <code>tokio_rustls::server::TlsStream</code> satisfies both. Seven parts later, that one decision <em>is</em> this part's entire integration cost: only <code>handle_client</code> and <code>serve_one</code> were generic-ized to pay it off.</p>
+  <p>The most important decision in the part is not about rustls at all: the handshake runs <strong>inside the spawned per-connection task, never in the accept loop</strong>. Awaiting it in the accept loop would let one client that sends a single <code>ClientHello</code> byte stall <em>every</em> new connection process-wide &mdash; a one-attacker total denial of service that passes every functional test. A <code>TLS_HANDSHAKE_TIMEOUT</code> of 10s bounds it, because otherwise slowloris just moves one layer down.</p>
   <p>The armoring half (<code>security.rs</code>) is on by default. <code>ConnLimiter</code> gives a global ceiling plus a per-source-IP cap, checked before the spawn and released by <code>Drop</code> on an RAII guard. Hand-rolled <code>Cidr</code>/<code>CidrList</code> gives allow/deny on the socket peer address (deny beats allow; a non-empty allow list is default-deny; IPv4-mapped addresses normalized at the edge). Body caps are enforced <em>while streaming</em> (413), header count is capped at 431. A denied source and an over-limit connection both close <strong>with no response</strong> &mdash; a TLS-specific reversal of the design doc, because handshaking to answer 403 spends an RSA/ECDHE operation on traffic you already decided to refuse.</p>
 </section>
 
 <section id="big-picture">
   <h2>The Big Picture</h2>
-  <p>Level 8 wraps a <strong>shell around the outside</strong> of the request pipeline and adds <strong>one counter inside</strong> the body loop. Every pre-existing stage &mdash; head read, routing, middleware, forwarding &mdash; is untouched. The new work lives in the accept loop (CIDR check, connection limits) and in the newly-spawned task (TLS handshake), plus two size caps in the head/body path.</p>
+  <p>The security and TLS part wraps a <strong>shell around the outside</strong> of the request pipeline and adds <strong>one counter inside</strong> the body loop. Every pre-existing stage &mdash; head read, routing, middleware, forwarding &mdash; is untouched. The new work lives in the accept loop (CIDR check, connection limits) and in the newly-spawned task (TLS handshake), plus two size caps in the head/body path.</p>
   <p>The ordering matters, and it is deliberately cheapest-first. The CIDR check runs before any allocation. The connection limits run before the task spawn. Only <em>then</em> do we spawn, and only <em>inside</em> that task do we perform the handshake. Each gate is arranged so that the check is cheaper than the attack it defends against.</p>
   <figure>
 <pre class="mermaid">
@@ -167,20 +167,20 @@ flowchart TD
   TLS -->|"no"| PLAIN["handle_client(stream, scheme=http)"]
   HS -->|"ok"| HC["handle_client(tls, scheme=https)"]
   HS -->|"fail / timeout"| D3["debug-log, drop<br/>(no HTTP layer to answer on)"]
-  HC --> CORE["head read (L1) -&gt; 431 count cap -&gt; 413 body cap<br/>-&gt; route (L2) -&gt; middleware (L6) -&gt; forward (L3/L4/L7)"]
+  HC --> CORE["head read (core networking) -&gt; 431 count cap -&gt; 413 body cap<br/>-&gt; route (routing) -&gt; middleware -&gt; forward (load balancing / health checks / performance)"]
   PLAIN --> CORE
 </pre>
-<figcaption>The Level 8 shell (highlighted logic) wraps the existing core. Two gates fire in the accept loop before any work; the handshake fires inside the task; the two size caps live in the head/body path. The routing chain below <code>handle_client</code> is byte-for-byte the Level 7 code.</figcaption>
+<figcaption>The security and TLS part shell (highlighted logic) wraps the existing core. Two gates fire in the accept loop before any work; the handshake fires inside the task; the two size caps live in the head/body path. The routing chain below <code>handle_client</code> is byte-for-byte the performance part code.</figcaption>
   </figure>
   <div class="callout analogy"><strong>Analogy:</strong> Think of a nightclub. TLS is the tinted-glass tunnel from the street to the door &mdash; nobody outside can see who is walking in or what they are carrying. The bouncer is the armoring half: he counts heads (global limit), stops any one stag party from filling the room (per-IP cap), keeps a banned-names list (deny CIDR) and optionally a guest list (allow CIDR), and turns away anyone over the fire-code limit <em>at the rope</em> &mdash; without walking them inside first to explain why. Crucially, the bouncer stands <em>inside his own booth</em> (the spawned task) so that one slow ID check does not freeze the entire door.</div>
 </section>
 <section id="rustls">
   <h2>rustls: The One From-Scratch Exception</h2>
   <p class="lead">Every other subsystem in this course is built from primitives. TLS is where that stops &mdash; on purpose.</p>
-  <p>The router's matcher, the balancer's hash ring, the limiter's token bucket, the pool's LIFO stack &mdash; all hand-built. Certificate parsing and TLS state machines are the documented exception. <code>tls.rs</code>'s own module doc names it plainly: rolling your own crypto is this level's mistake #1, "because the failure mode is not a bug you can see in a test, it is a silent loss of confidentiality." A subtly-wrong AES-GCM or a padding-oracle in your handshake code does not fail a functional test; it quietly leaks. So Ferrum reaches for a library here and only here.</p>
+  <p>The router's matcher, the balancer's hash ring, the limiter's token bucket, the pool's LIFO stack &mdash; all hand-built. Certificate parsing and TLS state machines are the documented exception. <code>tls.rs</code>'s own module doc names it plainly: rolling your own crypto is this part's mistake #1, "because the failure mode is not a bug you can see in a test, it is a silent loss of confidentiality." A subtly-wrong AES-GCM or a padding-oracle in your handshake code does not fail a functional test; it quietly leaks. So Ferrum reaches for a library here and only here.</p>
 
   <h3>Why rustls, and why <code>ring</code></h3>
-  <p>The choice is <code>rustls</code> + <code>tokio-rustls</code>: memory-safe, pure-Rust, with no OpenSSL C surface to fuzz or CVE-track. Within rustls, the crypto <em>provider</em> is pinned explicitly to <strong><code>ring</code></strong> rather than the newer <code>aws-lc-rs</code> default. The reason is build weight: <code>ring</code> is substantially lighter and needs no cmake/NASM toolchain. The spec even records the evidence &mdash; <code>rproxy/target/</code> still held ~1.2 GB of stale <code>aws-lc-sys</code> artifacts from an earlier probe of this level.</p>
+  <p>The choice is <code>rustls</code> + <code>tokio-rustls</code>: memory-safe, pure-Rust, with no OpenSSL C surface to fuzz or CVE-track. Within rustls, the crypto <em>provider</em> is pinned explicitly to <strong><code>ring</code></strong> rather than the newer <code>aws-lc-rs</code> default. The reason is build weight: <code>ring</code> is substantially lighter and needs no cmake/NASM toolchain. The spec even records the evidence &mdash; <code>rproxy/target/</code> still held ~1.2 GB of stale <code>aws-lc-sys</code> artifacts from an earlier probe of this part.</p>
   <p>Because the crate is built with <code>default-features = false</code>, there is no process-wide default provider installed. <code>build_server_config</code> in <code>tls.rs</code> therefore passes it by hand:</p>
   <pre><code>let provider = Arc::new(rustls::crypto::ring::default_provider());
 let builder = ServerConfig::builder_with_provider(provider)
@@ -189,20 +189,20 @@ let builder = ServerConfig::builder_with_provider(provider)
   <p>Naming the provider in one place beats a global install whose absence would surface as a runtime panic on the first handshake &mdash; a failure that arrives in production, not at boot.</p>
 
   <h3>The protocol floor is an absence, not a setting</h3>
-  <p><code>with_safe_default_protocol_versions()</code> gives TLS 1.3 (preferred) and 1.2, and there is <strong>no path older</strong>. This is the strongest form of the level's theme &mdash; "the config a lazy user gets must be the safe one." As <code>tls.rs</code> puts it, the strongest version of that idea is "a config where the unsafe option cannot be typed." rustls simply does not implement SSLv3 or TLS 1.0/1.1, so no flag can re-enable them. Contrast nginx or HAProxy, where <code>ssl_protocols</code> is a line an operator can widen back to <code>TLSv1</code> under pressure from a legacy client.</p>
+  <p><code>with_safe_default_protocol_versions()</code> gives TLS 1.3 (preferred) and 1.2, and there is <strong>no path older</strong>. This is the strongest form of the part's theme &mdash; "the config a lazy user gets must be the safe one." As <code>tls.rs</code> puts it, the strongest version of that idea is "a config where the unsafe option cannot be typed." rustls simply does not implement SSLv3 or TLS 1.0/1.1, so no flag can re-enable them. Contrast nginx or HAProxy, where <code>ssl_protocols</code> is a line an operator can widen back to <code>TLSv1</code> under pressure from a legacy client.</p>
 
   <h3>ALPN pinned to <code>http/1.1</code></h3>
   <p>After building the cert, <code>build_server_config</code> sets one line:</p>
   <pre><code>config.alpn_protocols = vec![b"http/1.1".to_vec()];</code></pre>
-  <p>This proxy speaks exactly one wire protocol. Advertising <code>http/1.1</code> in the handshake is more honest than letting a modern client negotiate <code>h2</code> and then discovering, after the connection is up, that Ferrum cannot parse HTTP/2 framing. HTTP/2 is not on this course's 14-level map; if it ever arrives, this is the single line that changes.</p>
+  <p>This proxy speaks exactly one wire protocol. Advertising <code>http/1.1</code> in the handshake is more honest than letting a modern client negotiate <code>h2</code> and then discovering, after the connection is up, that Ferrum cannot parse HTTP/2 framing. HTTP/2 is not on this course's 14-part map; if it ever arrives, this is the single line that changes.</p>
   <div class="callout warn"><strong>Watch out:</strong> This is a teaching build. rustls's <em>defaults</em> are production-grade &mdash; but everything Ferrum wraps around them (session-store tuning, OCSP stapling, backend re-encryption, ACME issuance) is deliberately out of scope. Treat this as "correct TLS termination," not "a hardened edge appliance."</div>
 </section>
 
 <section id="seam">
   <h2>The <code>Conn&lt;S&gt;</code> Seam Pays Off</h2>
-  <p class="lead">A generic chosen in Level 1, for reasons that would not fully land for seven levels, is what makes TLS almost free here.</p>
-  <p>Back in Level 1, the connection wrapper was written as <code>Conn&lt;S&gt;</code> generic over <code>S: AsyncRead + AsyncWrite + Unpin</code>, rather than concrete over <code>TcpStream</code>. A <code>tokio_rustls::server::TlsStream&lt;TcpStream&gt;</code> implements both of those traits. So the <em>entire</em> parsing, framing, routing, middleware, and forwarding core &mdash; every line of Levels 1 through 7 &mdash; works over an encrypted stream <strong>with no change whatsoever</strong>. The bytes coming out of the <code>read</code> call are plaintext either way; only the layer underneath differs.</p>
-  <p>The integration cost, seven levels later, was making exactly two signatures generic (both in <code>proxy.rs</code>):</p>
+  <p class="lead">A generic chosen in core networking, for reasons that would not fully land for seven parts, is what makes TLS almost free here.</p>
+  <p>Back in core networking, the connection wrapper was written as <code>Conn&lt;S&gt;</code> generic over <code>S: AsyncRead + AsyncWrite + Unpin</code>, rather than concrete over <code>TcpStream</code>. A <code>tokio_rustls::server::TlsStream&lt;TcpStream&gt;</code> implements both of those traits. So the <em>entire</em> parsing, framing, routing, middleware, and forwarding core &mdash; every line of core networking to performance &mdash; works over an encrypted stream <strong>with no change whatsoever</strong>. The bytes coming out of the <code>read</code> call are plaintext either way; only the layer underneath differs.</p>
+  <p>The integration cost, seven parts later, was making exactly two signatures generic (both in <code>proxy.rs</code>):</p>
   <pre><code>pub async fn handle_client&lt;S: AsyncRead + AsyncWrite + Unpin&gt;(
     client: S, ...
 )
@@ -218,13 +218,13 @@ async fn serve_one&lt;S: AsyncRead + AsyncWrite + Unpin&gt;(
   <pre><code>let _ = stream.set_nodelay(true);   // on the raw fd, before spawn/handshake</code></pre>
   <p>This is both necessary and correct: the option lives on the file descriptor, which the TLS stream goes on to own. Disabling Nagle's algorithm matters because Ferrum writes small serialized heads that should not sit in a coalescing buffer waiting for a timer &mdash; every reverse proxy disables Nagle for the same reason.</p>
 
-  <h3>The Level 5 seam, finally closed</h3>
-  <p>Level 5 left a narrower seam: <code>proxy.rs</code> carried <code>scheme: "http", // Level 8 sets "https" after TLS termination</code>. That comment was a promissory note. Level 8 pays it: after termination, the backend has no other way to learn what the client actually spoke, so <code>X-Forwarded-Proto</code> must report it. In <code>main.rs</code>, <code>scheme</code> is <code>"https"</code> on the TLS arm and <code>"http"</code> on the plaintext arm, threaded through <code>handle_client</code>. Critically it is the <em>listener's</em> scheme &mdash; an observation &mdash; never a client-supplied hint. A backend that gates secure cookies or a redirect-to-HTTPS on that header must be reading a fact, not an assertion.</p>
+  <h3>The proxy headers part seam, finally closed</h3>
+  <p>The proxy headers part left a narrower seam: <code>proxy.rs</code> carried <code>scheme: "http", // the security and TLS part sets "https" after TLS termination</code>. That comment was a promissory note. The security and TLS part pays it: after termination, the backend has no other way to learn what the client actually spoke, so <code>X-Forwarded-Proto</code> must report it. In <code>main.rs</code>, <code>scheme</code> is <code>"https"</code> on the TLS arm and <code>"http"</code> on the plaintext arm, threaded through <code>handle_client</code>. Critically it is the <em>listener's</em> scheme &mdash; an observation &mdash; never a client-supplied hint. A backend that gates secure cookies or a redirect-to-HTTPS on that header must be reading a fact, not an assertion.</p>
 </section>
 
 <section id="handshake">
   <h2>The Handshake Runs Inside the Task</h2>
-  <p class="lead">This is the most important security decision in the level, and it is about <em>our</em> code, not rustls.</p>
+  <p class="lead">This is the most important security decision in the part, and it is about <em>our</em> code, not rustls.</p>
   <p>The question is deceptively small: <em>where do you <code>await</code> the TLS handshake?</em> There are two candidate placements, and they look almost identical. One of them is a one-attacker, one-line total denial of service.</p>
 
   <div class="grid2">
@@ -255,11 +255,11 @@ async fn serve_one&lt;S: AsyncRead + AsyncWrite + Unpin&gt;(
 
   <h3>The exact attack</h3>
   <p>In the wrong placement, an attacker opens a TCP connection and sends a <strong>single <code>ClientHello</code> byte</strong>, then goes silent. <code>acceptor.accept(s).await</code> sits waiting for the rest of the handshake that will never come. The accept loop is now frozen. <em>Every</em> new connection to the process &mdash; legitimate or not &mdash; stalls behind that one silent socket. One attacker, one byte, and the whole listener is wedged.</p>
-  <div class="callout danger"><strong>Why every functional test still passes:</strong> a proxy that serves one client at a time <em>works perfectly</em> under any test that connects, requests, and disconnects sequentially. The bug is invisible until two clients overlap and one of them is malicious. Level 1's own comment on the accept loop already stated the rule &mdash; "anything slow in this loop delays every new client" &mdash; but TLS is where breaking it turns from <em>slow</em> into <em>catastrophic</em>.</div>
-  <p>Ferrum's <code>main.rs</code> does it right, and its comment says so in as many words: "THE handshake ordering decision of this level. This <code>.await</code> is inside the spawned task, NOT in the accept loop above."</p>
+  <div class="callout danger"><strong>Why every functional test still passes:</strong> a proxy that serves one client at a time <em>works perfectly</em> under any test that connects, requests, and disconnects sequentially. The bug is invisible until two clients overlap and one of them is malicious. The core networking part's own comment on the accept loop already stated the rule &mdash; "anything slow in this loop delays every new client" &mdash; but TLS is where breaking it turns from <em>slow</em> into <em>catastrophic</em>.</div>
+  <p>Ferrum's <code>main.rs</code> does it right, and its comment says so in as many words: "THE handshake ordering decision of this part. This <code>.await</code> is inside the spawned task, NOT in the accept loop above."</p>
 
   <h3>The deadline: <code>TLS_HANDSHAKE_TIMEOUT</code></h3>
-  <p>Moving the handshake into the task fixes the accept-loop DoS, but it opens a subtler hole: a task stuck mid-handshake forever is a leaked connection. So the handshake gets its own deadline &mdash; the TLS-layer analogue of Level 1's <code>HEAD_READ_TIMEOUT</code>:</p>
+  <p>Moving the handshake into the task fixes the accept-loop DoS, but it opens a subtler hole: a task stuck mid-handshake forever is a leaked connection. So the handshake gets its own deadline &mdash; the TLS-layer analogue of the core networking part's <code>HEAD_READ_TIMEOUT</code>:</p>
   <pre><code>let tls = match tokio::time::timeout(
     tls::TLS_HANDSHAKE_TIMEOUT,          // 10s
     acceptor.accept(stream),
@@ -268,10 +268,10 @@ async fn serve_one&lt;S: AsyncRead + AsyncWrite + Unpin&gt;(
     Ok(Err(e)) =&gt; { debug!("tls handshake failed: {e}"); return; }
     Err(_)     =&gt; { debug!("tls handshake timed out"); return; }
 };</code></pre>
-  <p>This deadline is <strong>not optional</strong>. Without it, slowloris simply moves one layer down. A connection stuck mid-handshake never produces a request head, so Level 1's <code>HEAD_READ_TIMEOUT</code> never <em>arms</em> &mdash; it only starts counting once there is a head to read, and there never is. The two deadlines cover disjoint phases: the handshake deadline guards "connected but not yet a TLS session," the head deadline guards "TLS session up but no request head yet."</p>
+  <p>This deadline is <strong>not optional</strong>. Without it, slowloris simply moves one layer down. A connection stuck mid-handshake never produces a request head, so the core networking part's <code>HEAD_READ_TIMEOUT</code> never <em>arms</em> &mdash; it only starts counting once there is a head to read, and there never is. The two deadlines cover disjoint phases: the handshake deadline guards "connected but not yet a TLS session," the head deadline guards "TLS session up but no request head yet."</p>
   <p><code>TLS_HANDSHAKE_TIMEOUT</code> is <strong>10s</strong>, deliberately tighter than the 30s head deadline. A handshake is a fixed, small number of round trips with no human think-time in it; anything slower is a broken client or an attack, not a slow-but-honest one.</p>
   <p>A failed or timed-out handshake is logged at <code>debug</code> and the connection is dropped &mdash; there is no HTTP layer yet on which to answer. This is routine, not exceptional: a probe, a client that does not trust the cert, or (with mTLS <code>required</code>) a client with no certificate.</p>
-  <div class="callout story"><strong>Measured, not asserted:</strong> PROGRESS.md records the live proof &mdash; with <strong>three handshakes deliberately stalled</strong> (one TLS record byte, then silence), a real client was served in <strong>0.03s</strong>. And a stalled connection was closed at exactly <strong>10.0s</strong> with <code>tls handshake timed out after 10s</code>. This is the level's central claim and the one thing a unit test cannot check.</div>
+  <div class="callout story"><strong>Measured, not asserted:</strong> PROGRESS.md records the live proof &mdash; with <strong>three handshakes deliberately stalled</strong> (one TLS record byte, then silence), a real client was served in <strong>0.03s</strong>. And a stalled connection was closed at exactly <strong>10.0s</strong> with <code>tls handshake timed out after 10s</code>. This is the part's central claim and the one thing a unit test cannot check.</div>
 </section>
 
 <section id="mtls">
@@ -289,7 +289,7 @@ async fn serve_one&lt;S: AsyncRead + AsyncWrite + Unpin&gt;(
   <p>A misspelled mode is a <strong>startup error, never a silent downgrade</strong>. <code>ClientAuth::parse</code> rejects anything it does not recognize: quietly reading <code>requried</code> as <code>off</code> would disable client authentication on a listener whose operator believes it is enforced &mdash; the single most dangerous way this feature could fail.</p>
 
   <h3>Four startup guardrails, both directions of the trap</h3>
-  <p><code>TlsArgs::build</code> validates the whole flag combination before <code>bind</code>, exiting 1 on any incoherent state (the same discipline Level 5 used for protected headers and Level 6 for <code>require-user</code> without <code>auth=</code>). Because TLS is built <em>before</em> the socket is opened, a bad certificate fails with no listener ever announced.</p>
+  <p><code>TlsArgs::build</code> validates the whole flag combination before <code>bind</code>, exiting 1 on any incoherent state (the same discipline the proxy headers part used for protected headers and the middleware part for <code>require-user</code> without <code>auth=</code>). Because TLS is built <em>before</em> the socket is opened, a bad certificate fails with no listener ever announced.</p>
   <table>
     <thead><tr><th>#</th><th>Rejected combination</th><th>Why it is a boot failure</th></tr></thead>
     <tbody>
@@ -306,20 +306,20 @@ async fn serve_one&lt;S: AsyncRead + AsyncWrite + Unpin&gt;(
 <section id="connlimiter">
   <h2>ConnLimiter: Global Ceiling + Per-IP Cap</h2>
   <p class="lead">A per-connection deadline cannot help when the attacker simply opens more connections. That is the gap this fills.</p>
-  <p>Level 1 already shipped the head-read deadline and the 16 KB head byte cap &mdash; two-thirds of the slowloris answer. But a deadline does nothing against an attacker who opens <em>thousands</em> of connections, each perfectly polite, each holding a slot. <code>ConnLimiter</code> (in <code>security.rs</code>) is the missing third: a <strong>global ceiling</strong> (<code>DEFAULT_MAX_CONNS</code> = 10,000, the C10K reference point) plus a <strong>per-source-IP cap</strong> (<code>DEFAULT_MAX_CONNS_PER_IP</code> = 64). A browser opens ~6 parallel connections per host; 64 leaves headroom for a NAT'd office while still meaning one attacker needs 157 distinct source addresses to reach the global ceiling.</p>
+  <p>The core networking part already shipped the head-read deadline and the 16 KB head byte cap &mdash; two-thirds of the slowloris answer. But a deadline does nothing against an attacker who opens <em>thousands</em> of connections, each perfectly polite, each holding a slot. <code>ConnLimiter</code> (in <code>security.rs</code>) is the missing third: a <strong>global ceiling</strong> (<code>DEFAULT_MAX_CONNS</code> = 10,000, the C10K reference point) plus a <strong>per-source-IP cap</strong> (<code>DEFAULT_MAX_CONNS_PER_IP</code> = 64). A browser opens ~6 parallel connections per host; 64 leaves headroom for a NAT'd office while still meaning one attacker needs 157 distinct source addresses to reach the global ceiling.</p>
   <p>It is checked in the accept loop <strong>before the spawn</strong> &mdash; the check has to be cheaper than the attack, or it becomes the attack. An over-limit connection is <strong>dropped without a response</strong>: writing a 503 would mean allocating and doing I/O on behalf of exactly the traffic we decided to shed.</p>
 
-  <h3>The RAII guard &mdash; the Level 3 <code>Lease</code> pattern, sharper</h3>
+  <h3>The RAII guard &mdash; the load balancing part <code>Lease</code> pattern, sharper</h3>
   <p><code>try_acquire</code> returns a <code>ConnGuard</code> whose <code>Drop</code> releases <em>both</em> counters. There is no public <code>release()</code> &mdash; <code>release</code> is private and its only caller is <code>ConnGuard::drop</code>. That is the point: there is no way to decrement without having held a guard. The guard is moved into the connection's task, so its lifetime is <em>exactly</em> the connection's lifetime with no bookkeeping at any exit point.</p>
-  <p>This is the Level 3 <code>Lease</code> pattern for a sharper reason. A connection ends on many paths &mdash; clean close, parse error, head-read timeout, <em>failed TLS handshake</em>, a task unwinding from a panic. An explicit <code>release()</code> would eventually be missed on one of them. And a leaked <em>connection slot</em> is worse than a leaked in-flight count: a leaked in-flight count merely biases least-connections, but a leaked slot is <strong>permanent</strong>, and enough of them wedge the listener shut for good.</p>
+  <p>This is the load balancing part <code>Lease</code> pattern for a sharper reason. A connection ends on many paths &mdash; clean close, parse error, head-read timeout, <em>failed TLS handshake</em>, a task unwinding from a panic. An explicit <code>release()</code> would eventually be missed on one of them. And a leaked <em>connection slot</em> is worse than a leaked in-flight count: a leaked in-flight count merely biases least-connections, but a leaked slot is <strong>permanent</strong>, and enough of them wedge the listener shut for good.</p>
 
   <h3>Three subtleties a naive limiter gets wrong</h3>
   <ol class="flow">
-    <li><strong>Claim with <code>fetch_update</code>, not <code>load</code>-then-<code>fetch_add</code>.</strong> <code>fetch_update</code> makes "claim-if-under-limit" a single atomic step. A bare <code>load</code> then <code>fetch_add</code> would let two accepts both observe <code>total == max - 1</code> and both proceed &mdash; the ceiling would not hold. This is the key contrast with Level 4's breaker, which happily uses <code>Relaxed</code> atomics: there, a lost increment merely delays a state change; here, a lost increment means the limit is <em>wrong</em>.</li>
+    <li><strong>Claim with <code>fetch_update</code>, not <code>load</code>-then-<code>fetch_add</code>.</strong> <code>fetch_update</code> makes "claim-if-under-limit" a single atomic step. A bare <code>load</code> then <code>fetch_add</code> would let two accepts both observe <code>total == max - 1</code> and both proceed &mdash; the ceiling would not hold. This is the key contrast with the health checks part's breaker, which happily uses <code>Relaxed</code> atomics: there, a lost increment merely delays a state change; here, a lost increment means the limit is <em>wrong</em>.</li>
     <li><strong>A per-IP refusal rolls back the global claim.</strong> The global counter is claimed first; if the per-IP check then fails, the code does <code>self.total.fetch_sub(1)</code> before returning <code>PerIpLimit</code>. Without the rollback, a source hammering its own per-IP cap would leak the global counter toward exhaustion and take the whole listener down &mdash; the refusal path itself becoming the outage. Claiming global first (and rolling back) is cheaper than holding the map lock across both checks.</li>
     <li><strong>The map entry is removed on last close, not left at zero.</strong> When a source's last connection drops, <code>release</code> calls <code>map.remove(&amp;ip)</code> rather than leaving a <code>0</code>. Otherwise the <code>HashMap</code> grows one permanent entry per source address ever seen &mdash; a slow memory leak reachable by a spoofed-source scan.</li>
   </ol>
-  <p>The map is guarded by a plain <code>std::sync::Mutex</code>, not <code>tokio::sync::Mutex</code> and not Level 6's 16 shards. The critical section is a <code>HashMap</code> increment with no <code>.await</code> inside it, so an async mutex would buy a scheduler hop for nothing. Sharding is skipped because the access pattern is genuinely light: exactly one lock per accept (from the single accept loop) and one per teardown &mdash; unlike Level 6's rate-limiter, which locked on <em>every request</em> from <em>every</em> task.</p>
+  <p>The map is guarded by a plain <code>std::sync::Mutex</code>, not <code>tokio::sync::Mutex</code> and not the middleware part's 16 shards. The critical section is a <code>HashMap</code> increment with no <code>.await</code> inside it, so an async mutex would buy a scheduler hop for nothing. Sharding is skipped because the access pattern is genuinely light: exactly one lock per accept (from the single accept loop) and one per teardown &mdash; unlike the middleware part's rate-limiter, which locked on <em>every request</em> from <em>every</em> task.</p>
   <figure>
 <pre class="mermaid">
 flowchart TD
@@ -338,7 +338,7 @@ flowchart TD
 <section id="cidr">
   <h2>Hand-Rolled CIDR Allow/Deny</h2>
   <p class="lead">A prefix comparison over 4 or 16 bytes is smaller than half the primitives this project already hand-rolls, so it takes no new dependency.</p>
-  <p>Ferrum already hand-rolls FNV-1a (L3), duration parsing (L4), base64 and constant-time compare (L6). A CIDR match is smaller than any of those, and <code>IpAddr</code> already does the genuinely fiddly part (parsing the address, including IPv6 forms). So <code>Cidr</code> and <code>CidrList</code> in <code>security.rs</code> are built by hand rather than pulling an <code>ipnet</code>-style crate.</p>
+  <p>Ferrum already hand-rolls FNV-1a (load balancing), duration parsing (health checks), base64 and constant-time compare (middleware). A CIDR match is smaller than any of those, and <code>IpAddr</code> already does the genuinely fiddly part (parsing the address, including IPv6 forms). So <code>Cidr</code> and <code>CidrList</code> in <code>security.rs</code> are built by hand rather than pulling an <code>ipnet</code>-style crate.</p>
 
   <h3>How matching works</h3>
   <p><code>Cidr::parse</code> takes <code>ADDR[/BITS]</code>; a bare address is a host route (<code>/32</code> for IPv4, <code>/128</code> for IPv6). The network address is <strong>masked at parse time</strong>, so two spellings of the same block compare equal and matching never has to re-mask that side. <code>mask</code> gives <code>/0</code> its own arm because <code>u32 &lt;&lt; 32</code> is a debug panic in Rust (and UB-adjacent in C); the same care handles <code>/128</code>. <code>contains</code> compares only within an address family &mdash; an IPv4 address never matches an IPv6 block or vice versa.</p>
@@ -363,7 +363,7 @@ flowchart TD
 }</code></pre>
 
   <h3>Matched on the socket peer, never a header</h3>
-  <p><code>ip</code> must be the <strong>socket peer address</strong>, never a value out of <code>X-Forwarded-For</code> or any client-supplied header. A deny list keyed on something the client controls is not a deny list &mdash; the banned party simply sends a different value. Level 5 took this stance for <code>X-Real-IP</code>, Level 6 for the rate-limit key; this is the third application of the same rule, and it is why <code>normalize_peer</code> takes a <code>SocketAddr</code> rather than a string.</p>
+  <p><code>ip</code> must be the <strong>socket peer address</strong>, never a value out of <code>X-Forwarded-For</code> or any client-supplied header. A deny list keyed on something the client controls is not a deny list &mdash; the banned party simply sends a different value. The proxy headers part took this stance for <code>X-Real-IP</code>, the middleware part for the rate-limit key; this is the third application of the same rule, and it is why <code>normalize_peer</code> takes a <code>SocketAddr</code> rather than a string.</p>
 
   <h3>IPv4-mapped normalization at the edge</h3>
   <p>A listener bound to <code>[::]</code> reports an IPv4 client as <code>::ffff:203.0.113.7</code>. Without collapsing that, an operator's perfectly reasonable <code>--deny-cidr 203.0.113.0/24</code> matches <em>nothing</em> &mdash; a deny list that appears configured and enforces nothing, the worst available failure mode for this feature (worse than an outright error, because it fails silently and looks like it is working). <code>normalize_peer</code> collapses the mapped form to plain IPv4 <strong>once, at the edge</strong>, in the accept loop, so every downstream comparison sees one canonical form. Genuine IPv6 peers are left alone.</p>
@@ -381,10 +381,10 @@ flowchart TD
 
 <section id="limits">
   <h2>Body &amp; Header Caps</h2>
-  <p class="lead">"Read the whole body, then check the size" is this level's named mistake #1 &mdash; by then the damage is done.</p>
+  <p class="lead">"Read the whole body, then check the size" is this part's named mistake #1 &mdash; by then the damage is done.</p>
 
   <h3>Body cap enforced while streaming &mdash; 413</h3>
-  <p>The cap lives <em>inside</em> the streaming copy loop, never in a buffer-then-decide step. Level 1's windowed <code>copy_exact</code> already sees every byte, so enforcement is a running total and a comparison &mdash; not a new mechanism. The framings are handled deliberately asymmetrically, because they carry different information:</p>
+  <p>The cap lives <em>inside</em> the streaming copy loop, never in a buffer-then-decide step. The core networking part's windowed <code>copy_exact</code> already sees every byte, so enforcement is a running total and a comparison &mdash; not a new mechanism. The framings are handled deliberately asymmetrically, because they carry different information:</p>
   <table>
     <thead><tr><th>Framing</th><th>When the size is knowable</th><th>Enforcement point</th></tr></thead>
     <tbody>
@@ -399,14 +399,14 @@ flowchart TD
   <div class="callout warn"><strong>Watch out:</strong> the chunked cap counts <em>decoded payload</em>, not bytes on the wire. Framing overhead is attacker-controlled &mdash; a million 1-byte chunks carry a megabyte of framing around a megabyte of data &mdash; so a wire-byte cap would reject honest large-chunk requests while admitting pathological small-chunk ones. The overhead is separately bounded by <code>read_line</code>'s buffer check.</div>
 
   <h3>Header count capped at 431</h3>
-  <p>Level 1's 16 KB <code>MAX_HEAD_BYTES</code> bounds head <em>size</em> but not field <em>count</em>: roughly 8,000 one-byte header lines fit inside that budget. Every one of them multiplies the linear header scans this proxy performs per request &mdash; routing, hop-by-hop stripping, rewriting, framing, the middleware chain. So <code>serve_one</code> checks <code>req.headers.len() &gt; limits.max_headers</code> (default 100) <strong>before routing</strong>, answering <code>431 Request Header Fields Too Large</code> (RFC 6585) so the work is refused before it starts.</p>
+  <p>The core networking part's 16 KB <code>MAX_HEAD_BYTES</code> bounds head <em>size</em> but not field <em>count</em>: roughly 8,000 one-byte header lines fit inside that budget. Every one of them multiplies the linear header scans this proxy performs per request &mdash; routing, hop-by-hop stripping, rewriting, framing, the middleware chain. So <code>serve_one</code> checks <code>req.headers.len() &gt; limits.max_headers</code> (default 100) <strong>before routing</strong>, answering <code>431 Request Header Fields Too Large</code> (RFC 6585) so the work is refused before it starts.</p>
   <p>The two limits differ in tunability by design: <code>max_body</code> is per-route-overridable via <code>;max-body=</code> (an upload route legitimately allows more than a JSON API), while <code>max_headers</code> is global &mdash; a request needing more than a hundred header fields is pathological on <em>every</em> route, so making it per-route would only widen the attack surface.</p>
   <div class="callout"><strong>Verified:</strong> with <code>--max-body 100 --max-headers 5</code>, PROGRESS.md records a 50-byte body &rarr; 200, a 500-byte body &rarr; <code>413 Payload Too Large</code>, and 12 headers &rarr; <code>431</code>. A baseline-versus-after hit count proved the backend saw <em>only</em> the two measurement probes &mdash; zero rejected requests reached it.</div>
 </section>
 
 <section id="code-map">
   <h2>Code Map</h2>
-  <p>What Level 8 added or changed, verified against <code>rproxy/src/</code>. The two new modules are <code>tls.rs</code> and <code>security.rs</code>; the rest are seams touched in existing files.</p>
+  <p>What the security and TLS part added or changed, verified against <code>rproxy/src/</code>. The two new modules are <code>tls.rs</code> and <code>security.rs</code>; the rest are seams touched in existing files.</p>
   <table>
     <thead><tr><th>File / item</th><th>Kind</th><th>Responsibility</th></tr></thead>
     <tbody>
@@ -446,29 +446,29 @@ flowchart TD
   <ul>
     <li><strong>Memory safety is Ferrum's one genuine edge.</strong> rustls + ring means no <code>Heartbleed</code>-class buffer over-read is reachable in the TLS path &mdash; the incumbents' C/C++ stacks have each shipped such CVEs. This is not a teaching-build compromise; it is a real advantage of the language choice.</li>
     <li><strong>The "no path older than TLS 1.2" posture is stricter than the incumbents by design.</strong> nginx, httpd, and HAProxy all let an operator widen the floor back to TLS 1.0 under legacy-client pressure. Ferrum cannot &mdash; the unsafe option is not merely defaulted-off, it does not exist in the library.</li>
-    <li><strong>Everything else, Ferrum does more crudely.</strong> HAProxy's stick-tables track per-IP state with far more nuance than a single <code>HashMap</code>; nginx's event loop multiplexes handshakes without a task per connection; Envoy's RBAC filter is a general policy engine where Ferrum has two <code>Vec&lt;Cidr&gt;</code>. The point of the level is the <em>reasoning</em> behind each gate, not parity with a decade-hardened appliance.</li>
+    <li><strong>Everything else, Ferrum does more crudely.</strong> HAProxy's stick-tables track per-IP state with far more nuance than a single <code>HashMap</code>; nginx's event loop multiplexes handshakes without a task per connection; Envoy's RBAC filter is a general policy engine where Ferrum has two <code>Vec&lt;Cidr&gt;</code>. The point of the part is the <em>reasoning</em> behind each gate, not parity with a decade-hardened appliance.</li>
     <li><strong>The 403-vs-drop choice is a real divergence.</strong> nginx answers 403 on a denied address; Ferrum closes silently. On a plaintext listener that is arguably worse UX; on a TLS listener it is the only choice that does not spend crypto on refused traffic &mdash; which is exactly why Ferrum makes both gates behave identically rather than split by protocol.</li>
   </ul>
 </section>
 
 <section id="quiz">
-  <h2>Quiz</h2>
-  <p class="muted">Copied verbatim from PROGRESS.md &mdash; <code>### Level 8 quiz &mdash; Vessey to answer before Level 9</code>. Answers are Vessey's to fill in.</p>
+  <h2>Questions</h2>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
   <div class="qa">
   <ol class="flow">
-    <li><code>Conn&lt;S&gt;</code> was generic from Level 1 and this level finally used it. Name the two signatures that had to change, and explain why <code>set_nodelay</code> could not stay where it was.</li>
+    <li><code>Conn&lt;S&gt;</code> was generic from the core networking part and this part finally used it. Name the two signatures that had to change, and explain why <code>set_nodelay</code> could not stay where it was.</li>
     <li>The TLS handshake is awaited inside the spawned task, not in the accept loop. Describe the exact attack the other placement enables, and say why every functional test would still pass.</li>
     <li>There are now two deadlines that both defend against slowloris (<code>HEAD_READ_TIMEOUT</code> and <code>TLS_HANDSHAKE_TIMEOUT</code>). Why does the first one not cover the case the second one does?</li>
     <li><code>ClientAuth::Optional</code> looks strictly weaker than <code>Required</code>. What is it for, and what breaks if you skip it?</li>
     <li>Two of the four TLS startup guardrails catch a <em>missing</em> thing; one catches a <em>present</em> thing (<code>--tls-client-ca</code> with client-auth off). Why is that third one worth an exit-1 rather than a warning?</li>
-    <li><code>try_acquire</code> claims the global counter with <code>fetch_update</code> rather than <code>load</code> then <code>fetch_add</code>. Level 4's breaker happily uses <code>Relaxed</code> atomics and tolerates lost increments. What makes this counter different?</li>
+    <li><code>try_acquire</code> claims the global counter with <code>fetch_update</code> rather than <code>load</code> then <code>fetch_add</code>. The health checks part's breaker happily uses <code>Relaxed</code> atomics and tolerates lost increments. What makes this counter different?</li>
     <li>A per-IP refusal rolls back the global claim. Construct the outage that happens if it does not.</li>
     <li>The per-IP map removes an entry when a source's last connection closes, rather than leaving a zero. What attack does that prevent?</li>
     <li>A denied CIDR closes the connection instead of answering 403, even though nginx answers 403. Give the TLS-specific reason, and say why "403 on plaintext, drop on TLS" would be worse than either consistent choice.</li>
     <li><code>Content-Length</code> over the cap is refused before routing, but a chunked body over the cap is only caught mid-stream. Explain why the second case leaves <em>both</em> connections unusable, and why that is unavoidable rather than a shortcoming of the implementation.</li>
     <li>The chunked cap counts decoded payload rather than bytes on the wire. Construct the request that would defeat a wire-byte cap.</li>
     <li>Body-too-large is a <code>BodyCopy::TooLarge</code> variant rather than an <code>io::Error</code>. What specifically goes wrong if it were an error that callers reach with <code>?</code>?</li>
-    <li>Level 1 already caps the head at 16 KB. Why was a separate header-<em>count</em> cap still needed, and what does the count protect that the byte cap does not?</li>
+    <li>The core networking part already caps the head at 16 KB. Why was a separate header-<em>count</em> cap still needed, and what does the count protect that the byte cap does not?</li>
     <li><code>X-Forwarded-Proto</code> is set from the listener's scheme rather than from anything the client sent. Name a concrete backend behaviour that becomes a vulnerability if you trust the client's value instead.</li>
     <li>An IPv4 client on a <code>[::]</code> listener arrives as <code>::ffff:a.b.c.d</code>. Describe the failure an operator would see if <code>normalize_peer</code> did not exist, and why it is more dangerous than an outright error.</li>
   </ol>
@@ -512,7 +512,7 @@ flowchart TD
     <p><strong>mTLS (mutual TLS)</strong> &mdash; the client also presents a certificate the proxy validates against a CA. Transport-layer authentication with no passwords or tokens.</p>
     <p><strong>ALPN</strong> &mdash; Application-Layer Protocol Negotiation; the handshake extension where client and server agree on the wire protocol (here pinned to <code>http/1.1</code>).</p>
     <p><strong>SNI</strong> &mdash; Server Name Indication; the hostname the client sends in cleartext during the handshake, letting one IP serve certificates for many domains.</p>
-    <p><strong>RAII / <code>Drop</code> guard</strong> &mdash; tie a resource's release to the end of a value's scope, so it fires on every exit path (clean, error, panic) with no explicit call to miss. Ferrum's <code>ConnGuard</code> and Level 3's <code>Lease</code>.</p>
+    <p><strong>RAII / <code>Drop</code> guard</strong> &mdash; tie a resource's release to the end of a value's scope, so it fires on every exit path (clean, error, panic) with no explicit call to miss. Ferrum's <code>ConnGuard</code> and the load balancing part's <code>Lease</code>.</p>
     <p><strong>CIDR</strong> &mdash; Classless Inter-Domain Routing notation, <code>address/prefix-bits</code>, describing a block of IP addresses.</p>
     <p><strong>Slowloris</strong> &mdash; an attack that holds many connections open while sending data byte-by-byte, exhausting connection slots without ever completing a request. Answered here by the per-IP cap and the handshake/head deadlines together.</p>
     <p><strong>IPv4-mapped IPv6</strong> &mdash; the <code>::ffff:a.b.c.d</code> form a dual-stack (<code>[::]</code>) listener reports for IPv4 clients; normalized to plain IPv4 at the edge so v4 CIDR rules apply.</p>
@@ -524,8 +524,8 @@ flowchart TD
 </div>
 
 <footer>
-  <p>Ferrum &mdash; Level 8: Security &amp; TLS &bull; Knowledge Base &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Grounded in <code>rproxy/src/</code>, PROGRESS.md, and the Level 8 design spec. Industry comparisons are the author's own knowledge of nginx/httpd/HAProxy/Envoy, qualified where uncertain.</p>
+  <p>Ferrum &mdash; Security &amp; TLS &bull; Knowledge Base</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

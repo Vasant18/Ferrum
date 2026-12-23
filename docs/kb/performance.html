@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 7: Performance</title>
+<title>Ferrum KB — Performance</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,18 +101,18 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 7 of 14 &middot; Performance</div>
+  <div class="eyebrow">Ferrum KB &middot; Performance</div>
   <h1>Performance<br/><span style="font-size:.6em;color:var(--muted)">Stop paying a fresh TCP handshake for every request &mdash; and the cross-task bug that hid inside the fix</span></h1>
-  <p class="sub">Levels 1&ndash;6 close the backend connection after every exchange. Correct, but slow: at any real concurrency, every request pays ~1 RTT to the backend before byte one, purely to build a socket that gets thrown away one response later. Level 7 closes that gap with a <strong>per-<code>Server</code> bounded LIFO idle-connection pool</strong> &mdash; a <code>Mutex&lt;Vec&lt;PooledConn&gt;&gt;</code> with lazy idle-timeout eviction, no sweeper task. It also fills two timeout holes (a hung backend that blocked forever; an idle bound on pooled sockets), and pools the whole <code>Conn&lt;TcpStream&gt;</code> so buffer reuse comes for free. The real story of this level is a <strong>TOCTOU bug that every per-task review passed</strong> &mdash; a pooled connection that died between check and write left the client with <em>no response at all</em>, caught only by a whole-branch review, fixed by serializing the head once and retrying only the write.</p>
+  <p class="sub">Core networking to middleware close the backend connection after every exchange. Correct, but slow: at any real concurrency, every request pays ~1 RTT to the backend before byte one, purely to build a socket that gets thrown away one response later. The performance part closes that gap with a <strong>per-<code>Server</code> bounded LIFO idle-connection pool</strong> &mdash; a <code>Mutex&lt;Vec&lt;PooledConn&gt;&gt;</code> with lazy idle-timeout eviction, no sweeper task. It also fills two timeout holes (a hung backend that blocked forever; an idle bound on pooled sockets), and pools the whole <code>Conn&lt;TcpStream&gt;</code> so buffer reuse comes for free. The real story of this part is a <strong>TOCTOU bug that every per-task review passed</strong> &mdash; a pooled connection that died between check and write left the client with <em>no response at all</em>, caught only by a whole-branch review, fixed by serializing the head once and retrying only the write.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (revising the build)</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: pooling, buffer reuse, timeouts, keep-alive</span>
     <span class="badge">Reading time: ~26 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-06-Middleware.html">&larr; Level 6: Middleware</a> &nbsp;&middot;&nbsp;
-    <a href="Level-08-Security-TLS.html">Level 8: Security &amp; TLS &rarr;</a>
+    <a href="middleware.html">&larr; Middleware</a> &nbsp;&middot;&nbsp;
+    <a href="security-tls.html">Security &amp; TLS &rarr;</a>
   </p>
 </header>
 
@@ -133,7 +133,7 @@
   <h2>Compare</h2>
   <a href="#industry">How the Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
@@ -141,21 +141,21 @@
 <section id="exec-summary">
   <h2>Executive Summary</h2>
   <p class="lead">Reuse the socket you already dialed &mdash; and prove the reuse never leaks a byte or drops a request.</p>
-  <p>Levels 1&ndash;6 send the backend <code>Connection: close</code> after every exchange, so each proxied request first pays a full TCP handshake &mdash; about one round-trip &mdash; before a single byte of the request even leaves. Level 7 removes that tax with a <strong>connection pool</strong>: after a clean, reusable exchange, the backend socket goes into an idle stack instead of being closed, and the next request to that backend takes it back out and skips the connect entirely.</p>
+  <p>Core networking to middleware send the backend <code>Connection: close</code> after every exchange, so each proxied request first pays a full TCP handshake &mdash; about one round-trip &mdash; before a single byte of the request even leaves. The performance part removes that tax with a <strong>connection pool</strong>: after a clean, reusable exchange, the backend socket goes into an idle stack instead of being closed, and the next request to that backend takes it back out and skips the connect entirely.</p>
   <p>The pool lives on <code>Server</code> in <code>balancer.rs</code> &mdash; the struct that already owns the per-backend <code>inflight</code>, <code>ewma_us</code>, and <code>breaker</code>. It is one new field, <code>idle: Mutex&lt;Vec&lt;PooledConn&gt;&gt;</code>: a <strong>bounded LIFO stack</strong> guarded by a plain <code>std::sync::Mutex</code> (the critical section is a <code>Vec::pop</code>/<code>push</code> with no <code>.await</code> in it). Eviction is <strong>lazy</strong> &mdash; there is no background sweeper; <code>take_conn</code> discards anything past <code>POOL_IDLE_TIMEOUT</code> as it pops, and <code>return_conn</code> caps the stack at <code>POOL_MAX_IDLE</code> by dropping the <em>newest</em> connection on overflow. LIFO is deliberate: it keeps the warmest connection in play and lets the coldest age out.</p>
   <p>What gets pooled is the whole <code>Conn&lt;TcpStream&gt;</code>, not the bare socket &mdash; so its already-allocated read buffer comes back with it and buffer reuse is free, no separate buffer-pool abstraction required. A connection is only returned if it passes a <strong>five-condition <code>is_poolable</code> predicate</strong>: framing was not read-until-close, the backend did not say <code>Connection: close</code>, the backend spoke HTTP/1.1, no I/O error occurred, and the read buffer is fully drained. Two of those conditions (<code>backend_sent_close</code>, <code>backend_is_http11</code>) are captured <em>immediately</em> after the response head is parsed, because the client-leg rewrite later clobbers the same fields.</p>
-  <p>Level 7 also fills two timeout holes. <code>BACKEND_RESPONSE_TIMEOUT</code> wraps the response-head read: a hung backend that accepts the connection and never answers used to block that task forever with no client error and no breaker signal &mdash; now it produces a <strong>504 and <code>mark_failure()</code></strong>, making a hang ejectable exactly like a refused connect. And the pool's <code>POOL_IDLE_TIMEOUT</code> is the keep-alive bound that stops a pooled socket outliving the backend's own patience.</p>
-  <p>The level's real lesson is a bug in the <em>fix</em>. A pooled connection can die between the idle-check and the first write &mdash; a genuine TOCTOU race. The first draft broke out of the retry loop on a pool hit, so a first-write failure hit a bare <code>?</code> and the client got <strong>no HTTP response at all</strong>. Every per-task review passed; only a whole-branch review caught it. The fix: run the non-idempotent XFF rewrite <em>once</em> above the loop, serialize <code>head_bytes</code> once, and extend the acquire loop so a head-write failure retries like a connect failure &mdash; scoped strictly to the head, never the body.</p>
+  <p>The performance part also fills two timeout holes. <code>BACKEND_RESPONSE_TIMEOUT</code> wraps the response-head read: a hung backend that accepts the connection and never answers used to block that task forever with no client error and no breaker signal &mdash; now it produces a <strong>504 and <code>mark_failure()</code></strong>, making a hang ejectable exactly like a refused connect. And the pool's <code>POOL_IDLE_TIMEOUT</code> is the keep-alive bound that stops a pooled socket outliving the backend's own patience.</p>
+  <p>The part's real lesson is a bug in the <em>fix</em>. A pooled connection can die between the idle-check and the first write &mdash; a genuine TOCTOU race. The first draft broke out of the retry loop on a pool hit, so a first-write failure hit a bare <code>?</code> and the client got <strong>no HTTP response at all</strong>. Every per-task review passed; only a whole-branch review caught it. The fix: run the non-idempotent XFF rewrite <em>once</em> above the loop, serialize <code>head_bytes</code> once, and extend the acquire loop so a head-write failure retries like a connect failure &mdash; scoped strictly to the head, never the body.</p>
 </section>
 
 <section id="big-picture">
   <h2>The Big Picture</h2>
-  <p>Level 7 does not add a stage to the request pipeline &mdash; it changes where the backend socket <em>comes from</em> and adds one deadline in the middle. The route match, the balancer pick, the header rewrites, the body streaming: all unchanged. What changes is a fork right before the dial: try the pool first (0-RTT hit), and only connect on a miss. At the far end, after the response is relayed, a fork decides whether the socket is clean enough to go back into the pool or must be closed.</p>
+  <p>The performance part does not add a stage to the request pipeline &mdash; it changes where the backend socket <em>comes from</em> and adds one deadline in the middle. The route match, the balancer pick, the header rewrites, the body streaming: all unchanged. What changes is a fork right before the dial: try the pool first (0-RTT hit), and only connect on a miss. At the far end, after the response is relayed, a fork decides whether the socket is clean enough to go back into the pool or must be closed.</p>
   <p>The ordering is what makes it correct. The non-idempotent request rewrite runs <strong>once, above</strong> the acquire loop, producing a single serialized <code>head_bytes</code>. The acquire loop then picks a server, takes-or-dials a connection, and writes that same head &mdash; and a failure at <em>any</em> of those steps (pick, dial, or head-write) retries identically. Only once the head is safely on the wire does the exchange leave the loop and begin streaming the body, past which nothing may be retried.</p>
   <figure>
 <pre class="mermaid">
 flowchart TD
-  A["route match (L2/L3/L4/L6 chain)"] --> RW["rewrite request head ONCE<br/>(X-Forwarded-For etc.) -&gt; head_bytes"]
+  A["route match (routing / load balancing / health checks / middleware chain)"] --> RW["rewrite request head ONCE<br/>(X-Forwarded-For etc.) -&gt; head_bytes"]
   RW --> LOOP["acquire loop (retry budget = MAX_RETRIES)"]
   LOOP --> PICK["lease = upstream.pick(peer.ip())"]
   PICK --> TAKE{"lease.take_conn()?"}
@@ -168,12 +168,12 @@ flowchart TD
   WR -->|"Ok"| BODY["stream request body (NO retry past here)"]
   BODY --> RESP["timeout(BACKEND_RESPONSE_TIMEOUT,<br/>backend.read_head())"]
   RESP -->|"timeout"| T504["mark_failure + 504 to client"]
-  RESP -->|"head in hand"| REL["relay response head + body (L1/L5)"]
+  RESP -->|"head in hand"| REL["relay response head + body (core networking / proxy headers)"]
   REL --> POOLQ{"is_poolable(5 conditions)?"}
   POOLQ -->|"yes"| RET["lease.return_conn(conn)"]
   POOLQ -->|"no"| CLOSE["conn drops = closed"]
 </pre>
-<figcaption>Level 7's changes (highlighted logic): a pool-first fork before the dial, a serialize-once rewrite above the retry loop, a response-head deadline, and a poolability fork at the end. The head-write retries like a connect failure; the body does not.</figcaption>
+<figcaption>The performance part's changes (highlighted logic): a pool-first fork before the dial, a serialize-once rewrite above the retry loop, a response-head deadline, and a poolability fork at the end. The head-write retries like a connect failure; the body does not.</figcaption>
   </figure>
   <div class="callout analogy"><strong>Analogy:</strong> A taxi rank outside a hotel, one rank per destination (per <code>Server</code>). Instead of phoning for a brand-new cab on every trip (a fresh handshake), a returning cab that is still in good shape pulls to the <em>front</em> of the rank &mdash; LIFO &mdash; so the next passenger takes the warmest, most-recently-driven cab. Cabs that have sat too long (idle timeout) are waved off when someone finally looks; the rank only holds so many (max idle), and an extra returning cab past the cap is simply sent home rather than bumping one already parked. Crucially, a passenger who climbs into a cab whose engine has secretly died (the TOCTOU race) doesn't get stranded &mdash; the dispatcher just flags that cab dead and calls the next one, because no luggage was loaded yet.</div>
 </section>
@@ -196,10 +196,10 @@ struct PooledConn {
 }</code></pre>
 
   <h3>Why <code>Server</code>, not <code>Upstream</code> or a global pool</h3>
-  <p>A pool per <code>Server</code> means the per-server breaker/EWMA data and the new idle pool <strong>live and die together</strong>: when a server leaves the config, its idle connections go with it &mdash; no separate cleanup pass. It also makes the lock-contention story trivial. <code>Server</code> is <em>already</em> the unit of concurrency the balancer fans requests across, so sharding the pool by server means a busy backend's pool traffic never serializes behind an unrelated backend's pool traffic: they are different mutexes entirely. A single global <code>Mutex&lt;HashMap&lt;Addr, Vec&lt;Idle&gt;&gt;&gt;</code> would force every checkout and return across every backend through one lock &mdash; the classic contention bottleneck this level uses as its worked example (see <a href="#theory">Theory</a>).</p>
+  <p>A pool per <code>Server</code> means the per-server breaker/EWMA data and the new idle pool <strong>live and die together</strong>: when a server leaves the config, its idle connections go with it &mdash; no separate cleanup pass. It also makes the lock-contention story trivial. <code>Server</code> is <em>already</em> the unit of concurrency the balancer fans requests across, so sharding the pool by server means a busy backend's pool traffic never serializes behind an unrelated backend's pool traffic: they are different mutexes entirely. A single global <code>Mutex&lt;HashMap&lt;Addr, Vec&lt;Idle&gt;&gt;&gt;</code> would force every checkout and return across every backend through one lock &mdash; the classic contention bottleneck this part uses as its worked example (see <a href="#theory">Theory</a>).</p>
 
   <h3>Why <code>std::sync::Mutex</code>, not <code>tokio::sync::Mutex</code></h3>
-  <p>The critical section is a <code>Vec::pop</code> or <code>Vec::push</code> with <strong>no <code>.await</code> inside it</strong>. An async mutex only earns its keep when the lock is held across an await point (so the task can yield while holding it); here the lock is taken, the vector is poked, and the lock is released, all synchronously. Using <code>tokio::sync::Mutex</code> would buy a scheduler hop and a heavier lock for nothing. This is the same reasoning Level 6's rate limiter used for its shard locks.</p>
+  <p>The critical section is a <code>Vec::pop</code> or <code>Vec::push</code> with <strong>no <code>.await</code> inside it</strong>. An async mutex only earns its keep when the lock is held across an await point (so the task can yield while holding it); here the lock is taken, the vector is poked, and the lock is released, all synchronously. Using <code>tokio::sync::Mutex</code> would buy a scheduler hop and a heavier lock for nothing. This is the same reasoning the middleware part's rate limiter used for its shard locks.</p>
 
   <h3>LIFO, and why "warmest first" matters</h3>
   <p>The stack is <strong>last-in, first-out</strong>: <code>return_conn</code> pushes onto the back, <code>take_conn</code> pops from the back. So the connection handed out next is the one returned <em>most recently</em> &mdash; the warmest, least likely to have been closed by the backend's own idle timer in the meantime. The connections that sit unused drift to the bottom and are the ones the lazy idle-timeout eviction reaps. A FIFO queue would do the opposite: hand out the coldest connection first, maximizing the chance of drawing one the backend already killed. LIFO minimizes the TOCTOU window that <a href="#toctou">the story below</a> is about.</p>
@@ -209,7 +209,7 @@ struct PooledConn {
 <section id="lease">
   <h2>Checkout &amp; Return on the <code>Lease</code></h2>
   <p class="lead">Pooling becomes two more methods on an RAII type that already exists, not a second parallel guard with its own lifecycle.</p>
-  <p>One RAII object already exists per exchange: <code>Lease</code>, which holds an in-flight count on the chosen server and feeds the breaker/EWMA on <code>Drop</code> (Level 3). Level 7 adds two methods to it &mdash; <code>take_conn</code> and <code>return_conn</code> &mdash; rather than inventing a second guard type with a parallel lifecycle to reason about. The <code>Lease</code> already borrows the <code>Server</code> for its whole lifetime, so it is the natural handle for that server's pool.</p>
+  <p>One RAII object already exists per exchange: <code>Lease</code>, which holds an in-flight count on the chosen server and feeds the breaker/EWMA on <code>Drop</code> (load balancing). The performance part adds two methods to it &mdash; <code>take_conn</code> and <code>return_conn</code> &mdash; rather than inventing a second guard type with a parallel lifecycle to reason about. The <code>Lease</code> already borrows the <code>Server</code> for its whole lifetime, so it is the natural handle for that server's pool.</p>
 
   <h3><code>take_conn</code>: pop the warmest live connection, discard the stale</h3>
   <p>Checkout pops from the back (LIFO) and skips anything older than the idle timeout, looping until it finds a live connection or the stack empties:</p>
@@ -224,7 +224,7 @@ struct PooledConn {
     }
     None
 }</code></pre>
-  <p>A stale entry costs <em>nothing</em> until something actually looks &mdash; the same "nobody pays until somebody looks" principle as Level 6's lazy token-bucket refill. Note <code>saturating_duration_since</code> rather than <code>elapsed()</code>: it is monotonic-clock-safe and cannot panic on a backwards clock reading.</p>
+  <p>A stale entry costs <em>nothing</em> until something actually looks &mdash; the same "nobody pays until somebody looks" principle as the middleware part's lazy token-bucket refill. Note <code>saturating_duration_since</code> rather than <code>elapsed()</code>: it is monotonic-clock-safe and cannot panic on a backwards clock reading.</p>
 
   <h3><code>return_conn</code>: bounded at return, drop the newest on overflow</h3>
   <pre><code>fn return_conn(&amp;self, conn: Conn&lt;TcpStream&gt;) {
@@ -268,7 +268,7 @@ struct PooledConn {
   <p>Conditions 1&ndash;4 mirror the client-leg keep-alive check applied symmetrically to the backend leg. There is <strong>no new state to track</strong> for them &mdash; <code>resp_framing</code>, the response headers, and <code>resp.version</code> are all in hand when the response is relayed, and error-freedom is structural (see <a href="#serialize">the error model</a>): only the one success path that reaches the poolability decision with no error ever calls <code>return_conn</code>.</p>
 
   <h3>Condition 5: the buffer must be empty, and why only the backend leg needs it</h3>
-  <p>Condition 5 &mdash; <code>Conn::buffer_is_empty()</code>, a one-line read of the private <code>filled == 0</code> &mdash; has no client-leg analogue. On the <em>client</em> leg, extra buffered bytes after a message correctly mean <em>the next pipelined request</em> and must be preserved (Level 1's <code>preserves_pipelined_bytes_after_head</code>). On the <em>backend</em> leg there is no pipelining: this proxy sends one request per checkout and waits for its response before sending another. So any bytes still sitting in the buffer after the body was fully consumed are <strong>not</strong> a next message &mdash; they are either backend misbehavior or a framing-accounting bug, and pooling them forward would hand the next checkout's <code>read_head</code> a mix of stale and fresh bytes: the exact connection-desync failure mode Level 1 closed for the client leg, now on the backend leg.</p>
+  <p>Condition 5 &mdash; <code>Conn::buffer_is_empty()</code>, a one-line read of the private <code>filled == 0</code> &mdash; has no client-leg analogue. On the <em>client</em> leg, extra buffered bytes after a message correctly mean <em>the next pipelined request</em> and must be preserved (the core networking part's <code>preserves_pipelined_bytes_after_head</code>). On the <em>backend</em> leg there is no pipelining: this proxy sends one request per checkout and waits for its response before sending another. So any bytes still sitting in the buffer after the body was fully consumed are <strong>not</strong> a next message &mdash; they are either backend misbehavior or a framing-accounting bug, and pooling them forward would hand the next checkout's <code>read_head</code> a mix of stale and fresh bytes: the exact connection-desync failure mode the core networking part closed for the client leg, now on the backend leg.</p>
 
   <h3>The ordering trap: capture two fields <em>before</em> the client-leg rewrite</h3>
   <p>This is the subtle part, and the whole reason <code>is_poolable</code> takes plain <code>bool</code>s instead of the response head. Later in <code>serve_one</code>, <code>resp.headers</code> passes through <code>strip_hop_by_hop</code> (which strips <code>Connection</code>) and the client-leg framing block pushes a <em>new</em> <code>Connection</code> header describing what <strong>we</strong> tell the client; <code>resp.version</code> gets force-set to <code>Http11</code> for the client leg regardless of what the backend actually spoke. By the time the pooling decision happens, both fields describe the <em>client</em> leg, not the backend's original response. So they are captured the instant the head is parsed:</p>
@@ -278,14 +278,14 @@ let backend_sent_close = http::header(&amp;resp.headers, "connection")
     .map(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("close")))
     .unwrap_or(false);
 let backend_is_http11 = resp.version == Version::Http11;</code></pre>
-  <p>Making <code>is_poolable</code> take <code>bool</code>s rather than <code>&amp;Response</code> is defensive by design: it makes it <em>impossible</em> to read these fields late from inside the function &mdash; the caller is forced to capture the right values at the right time, at the call site. Every implementer and reviewer in this level's build re-verified this ordering by tracing the actual code, not trusting the comment.</p>
+  <p>Making <code>is_poolable</code> take <code>bool</code>s rather than <code>&amp;Response</code> is defensive by design: it makes it <em>impossible</em> to read these fields late from inside the function &mdash; the caller is forced to capture the right values at the right time, at the call site. Every implementer and reviewer in this part's build re-verified this ordering by tracing the actual code, not trusting the comment.</p>
   <div class="callout warn"><strong>Watch out:</strong> the backend leg now asks for <code>Connection: keep-alive</code> (the head-rewrite pushes it) instead of <code>close</code> &mdash; pooling can never find a live connection if every request tells the backend to hang up. But that invitation alone does <em>not</em> decide poolability: condition 2 still independently checks the backend's own response <code>Connection</code> header, because a backend is free to ignore the invitation and close anyway.</div>
 </section>
 
 <section id="timeout">
   <h2>The Backend Response Timeout</h2>
-  <p class="lead">The one genuinely new <em>behavior</em> of the level: a hung backend becomes ejectable, not eternal.</p>
-  <p>Before Level 7, a backend that accepted the TCP connection and then <strong>never responded</strong> was a black hole: <code>backend.read_head()</code> awaited forever, blocking that connection task with no client-visible error and no signal to the circuit breaker. The backend looked healthy to the balancer (it accepted the connect!) while silently swallowing requests. <code>BACKEND_RESPONSE_TIMEOUT</code> closes that gap, following the exact <code>tokio::time::timeout(DURATION, future)</code> pattern <code>HEAD_READ_TIMEOUT</code> and <code>BACKEND_CONNECT_TIMEOUT</code> already use:</p>
+  <p class="lead">The one genuinely new <em>behavior</em> of the part: a hung backend becomes ejectable, not eternal.</p>
+  <p>Before performance, a backend that accepted the TCP connection and then <strong>never responded</strong> was a black hole: <code>backend.read_head()</code> awaited forever, blocking that connection task with no client-visible error and no signal to the circuit breaker. The backend looked healthy to the balancer (it accepted the connect!) while silently swallowing requests. <code>BACKEND_RESPONSE_TIMEOUT</code> closes that gap, following the exact <code>tokio::time::timeout(DURATION, future)</code> pattern <code>HEAD_READ_TIMEOUT</code> and <code>BACKEND_CONNECT_TIMEOUT</code> already use:</p>
   <pre><code>let resp_bytes = match tokio::time::timeout(backend_timeout, backend.read_head()).await {
     Err(_) =&gt; {
         // Hung backend: connect succeeded and the request was sent, so this
@@ -306,7 +306,7 @@ let backend_is_http11 = resp.version == Version::Http11;</code></pre>
 <section id="serialize">
   <h2>Serialize Once, Retry Only the Write</h2>
   <p class="lead">Pooling introduces no new failure <em>category</em> &mdash; a pooled connection is just an alternate source of a <code>TcpStream</code>, fed into the same retry machinery. But making that true required restructuring the loop.</p>
-  <p>The request-head rewrite (<code>route.rules.apply_request</code> &mdash; appends <code>X-Forwarded-For</code>, sets the host, adds <code>Connection: keep-alive</code>, etc.) is <strong>non-idempotent</strong>: run it twice and you double-append XFF. So it must run <em>once</em>. The connect, by contrast, must be <em>retryable</em> &mdash; a refused backend should fall to another server. Level 7 resolves the tension by splitting the two: the rewrite and serialization happen <strong>once, above</strong> the loop; the loop then re-uses the identical bytes on every attempt.</p>
+  <p>The request-head rewrite (<code>route.rules.apply_request</code> &mdash; appends <code>X-Forwarded-For</code>, sets the host, adds <code>Connection: keep-alive</code>, etc.) is <strong>non-idempotent</strong>: run it twice and you double-append XFF. So it must run <em>once</em>. The connect, by contrast, must be <em>retryable</em> &mdash; a refused backend should fall to another server. The performance part resolves the tension by splitting the two: the rewrite and serialization happen <strong>once, above</strong> the loop; the loop then re-uses the identical bytes on every attempt.</p>
   <pre><code>// ONCE, above the loop — the non-idempotent rewrite:
 req.headers.push(("Connection".to_string(), "keep-alive".to_string()));
 // ... other apply_request rewrites (X-Forwarded-For, host, ...) ...
@@ -338,7 +338,7 @@ let (mut lease, mut backend, from_pool) = loop {
 
 <section id="toctou">
   <h2>The TOCTOU Bug That Hid Behind Every Passing Review</h2>
-  <p class="lead">This is the story of the level. Every per-task review passed. The bug was invisible to all of them because it lived in the <em>interaction</em> between two tasks, not inside either one.</p>
+  <p class="lead">This is the story of the part. Every per-task review passed. The bug was invisible to all of them because it lived in the <em>interaction</em> between two tasks, not inside either one.</p>
   <p>A pool hit hands back a socket that <em>looked</em> alive at checkout &mdash; it passed the idle-age check. But the backend can close it in the window between that check and our first write. This is a genuine <strong>time-of-check to time-of-use</strong> race, inherent to any connection pool: the socket is fine when you inspect it and dead when you use it. A fresh-connect miss can never hit this; only a pool hit can.</p>
 
   <h3>What the first draft did wrong</h3>
@@ -353,12 +353,12 @@ let (mut lease, mut backend, from_pool) = loop {
 
 <section id="theory">
   <h2>Theory, Documented Not Built</h2>
-  <p class="lead">Four of Build.md's Level 7 items are the kind the KB frames as explanation, not code &mdash; handled the same way Levels 5/6 handled their explain-only sections.</p>
+  <p class="lead">Four of the performance part's items are the kind the KB frames as explanation, not code &mdash; handled the same way proxy headers and middleware handled their explain-only sections.</p>
   <div class="grid2">
     <div class="card">
       <span class="tag tech">Explained</span>
       <h4>Async worker model</h4>
-      <p>Level 1 <em>already</em> built task-per-connection on Tokio. Level 7 documents <em>why</em> it sidesteps C10K &mdash; no per-connection thread, no per-connection stack-sized memory cost &mdash; versus Nginx's process+epoll model, and why Rust+Tokio gives event-driven behavior with task-shaped ergonomics instead of raw callback/epoll code. No model change.</p>
+      <p>The core networking part <em>already</em> built task-per-connection on Tokio. The performance part documents <em>why</em> it sidesteps C10K &mdash; no per-connection thread, no per-connection stack-sized memory cost &mdash; versus Nginx's process+epoll model, and why Rust+Tokio gives event-driven behavior with task-shaped ergonomics instead of raw callback/epoll code. No model change.</p>
     </div>
     <div class="card">
       <span class="tag tech">Explained</span>
@@ -368,12 +368,12 @@ let (mut lease, mut backend, from_pool) = loop {
     <div class="card">
       <span class="tag tech">Worked example</span>
       <h4>Lock contention</h4>
-      <p>Explained using <em>this level's own pool</em> as the example rather than an abstract discussion: sharding per-<code>Server</code> versus one global <code>Mutex&lt;HashMap&lt;Addr, Vec&lt;Idle&gt;&gt;&gt;</code> is exactly the "shard the state" lesson &mdash; a busy backend's pool traffic never serializes behind an unrelated backend's, because they're different mutexes.</p>
+      <p>Explained using <em>this part's own pool</em> as the example rather than an abstract discussion: sharding per-<code>Server</code> versus one global <code>Mutex&lt;HashMap&lt;Addr, Vec&lt;Idle&gt;&gt;&gt;</code> is exactly the "shard the state" lesson &mdash; a busy backend's pool traffic never serializes behind an unrelated backend's, because they're different mutexes.</p>
     </div>
     <div class="card">
       <span class="tag beg">Verified, not built</span>
       <h4>Request pipelining</h4>
-      <p><code>Conn::read_head</code>'s buffering already carries bytes past one request's boundary into the next (Level 1's <code>preserves_pipelined_bytes_after_head</code>). Level 7 re-verified this holds with pooling active &mdash; a pooled connection's buffer must not leak a prior exchange's bytes (condition 5). No backend-leg pipelining exists and none was added.</p>
+      <p><code>Conn::read_head</code>'s buffering already carries bytes past one request's boundary into the next (the core networking part's <code>preserves_pipelined_bytes_after_head</code>). The performance part re-verified this holds with pooling active &mdash; a pooled connection's buffer must not leak a prior exchange's bytes (condition 5). No backend-leg pipelining exists and none was added.</p>
     </div>
   </div>
   <p>Buffer reuse is likewise a <em>consequence</em> of the design, not separate work: because <code>PooledConn</code> holds a whole <code>Conn&lt;TcpStream&gt;</code> &mdash; the struct that already owns the read buffer &mdash; reusing the connection reuses the buffer automatically. The per-connection memory model shifts from <code>requests &times; buffers</code> under sustained keep-alive load toward <code>min(pool occupancy, historical concurrency) &times; buffers</code>: <strong>fewer allocations per request, not a smaller peak</strong> (the pool is still bounded per server by <code>POOL_MAX_IDLE</code>, so worst-case memory is unchanged). A standalone buffer-pool abstraction would have had to reimplement exactly this life-cycle by hand.</p>
@@ -381,7 +381,7 @@ let (mut lease, mut backend, from_pool) = loop {
 
 <section id="code-map">
   <h2>Code Map</h2>
-  <p>What Level 7 added or changed, verified against <code>rproxy/src/</code>. No new modules &mdash; one new field on <code>Server</code>, two new methods on <code>Lease</code>, a new predicate and timeout in <code>proxy.rs</code>, three CLI flags in <code>main.rs</code>.</p>
+  <p>What the performance part added or changed, verified against <code>rproxy/src/</code>. No new modules &mdash; one new field on <code>Server</code>, two new methods on <code>Lease</code>, a new predicate and timeout in <code>proxy.rs</code>, three CLI flags in <code>main.rs</code>.</p>
   <table>
     <thead><tr><th>File / item</th><th>Kind</th><th>Responsibility</th></tr></thead>
     <tbody>
@@ -423,8 +423,8 @@ let (mut lease, mut backend, from_pool) = loop {
 </section>
 
 <section id="quiz">
-  <h2>Quiz</h2>
-  <p class="muted">Copied verbatim from PROGRESS.md &mdash; <code>### Level 7 quiz &mdash; Vessey to answer before Level 8</code>. Answers are Vessey's to fill in.</p>
+  <h2>Questions</h2>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
   <div class="qa">
   <ol class="flow">
     <li>The poolability predicate needed a fifth condition beyond the four the client-leg keep-alive check already makes. What is it, and why does the backend leg need it when the client leg doesn't?</li>
@@ -452,7 +452,7 @@ let (mut lease, mut backend, from_pool) = loop {
       <tr><td><code>POOL_IDLE_TIMEOUT</code></td><td>60s</td><td><code>balancer.rs</code></td><td>Max idle age; a stale entry is discarded lazily by the next <code>take_conn</code>.</td></tr>
       <tr><td><code>DEFAULT_BACKEND_RESPONSE_TIMEOUT</code></td><td>30s</td><td><code>proxy.rs</code></td><td>Deadline on the response-<em>head</em> read; on expiry, 504 + <code>mark_failure()</code>.</td></tr>
       <tr><td><code>BACKEND_CONNECT_TIMEOUT</code></td><td>5s</td><td><code>proxy.rs</code></td><td>Existing dial deadline; skipped entirely on a pool hit.</td></tr>
-      <tr><td><code>HEAD_READ_TIMEOUT</code></td><td>30s</td><td><code>proxy.rs</code></td><td>Existing client-head deadline (Level 1); unchanged here.</td></tr>
+      <tr><td><code>HEAD_READ_TIMEOUT</code></td><td>30s</td><td><code>proxy.rs</code></td><td>Existing client-head deadline (core networking); unchanged here.</td></tr>
       <tr><td><code>MAX_RETRIES</code></td><td>2</td><td><code>proxy.rs</code></td><td>One shared budget covering both connect and head-write failures; no separate pooled-retry category.</td></tr>
       <tr><td>504</td><td>Gateway Timeout</td><td><code>proxy.rs</code></td><td>Backend accepted but did not answer within the response timeout.</td></tr>
       <tr><td>502</td><td>Bad Gateway</td><td><code>proxy.rs</code></td><td>Connect or head-write failed and retries are exhausted / not allowed.</td></tr>
@@ -476,19 +476,19 @@ let (mut lease, mut backend, from_pool) = loop {
     <p><strong>Poolability</strong> &mdash; the five-condition predicate deciding whether a finished exchange's connection may be reused: not <code>UntilClose</code>, no backend <code>close</code>, HTTP/1.1, no error, drained buffer.</p>
     <p><strong>Keep-alive</strong> &mdash; HTTP/1.1's persistent-connection mechanism; the backend leg now asks for it (<code>Connection: keep-alive</code>) so a socket becomes a pooling candidate.</p>
     <p><strong>Idempotent method</strong> &mdash; a request safe to replay (GET, HEAD, PUT, DELETE&hellip;); only these may be retried after a connect or head-write failure. POST is not.</p>
-    <p><strong>TOCTOU</strong> &mdash; time-of-check to time-of-use; the race where a pooled socket passes the idle-age check and then turns out dead on the first write. The level's central bug.</p>
+    <p><strong>TOCTOU</strong> &mdash; time-of-check to time-of-use; the race where a pooled socket passes the idle-age check and then turns out dead on the first write. The part's central bug.</p>
     <p><strong>Time-to-first-byte</strong> &mdash; the interval from sending the request to receiving the first byte of the response head; the only thing <code>BACKEND_RESPONSE_TIMEOUT</code> bounds.</p>
     <p><strong><code>Conn&lt;S&gt;</code></strong> &mdash; the connection wrapper owning a stream and its read buffer; pooling the whole <code>Conn</code> (not the raw socket) is what gives buffer reuse for free.</p>
     <p><strong>RAII / <code>Lease</code></strong> &mdash; tie resource release to scope end; <code>Lease</code> already fed inflight/breaker on <code>Drop</code>, and now carries the two pool methods.</p>
-    <p><strong>Whole-branch review</strong> &mdash; reviewing all task diffs together as one composed feature; the only review that could catch this level's cross-task composition bug.</p>
+    <p><strong>Whole-branch review</strong> &mdash; reviewing all task diffs together as one composed feature; the only review that could catch this part's cross-task composition bug.</p>
   </dl>
 </section>
 </main>
 </div>
 
 <footer>
-  <p>Ferrum &mdash; Level 7: Performance &bull; Knowledge Base &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Grounded in <code>rproxy/src/</code>, PROGRESS.md, and the Level 7 design spec (<code>2026-08-10-level-7-performance-design.md</code>). Industry comparisons are the author's own knowledge of nginx/httpd/HAProxy/Envoy, qualified where uncertain.</p>
+  <p>Ferrum &mdash; Performance &bull; Knowledge Base</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

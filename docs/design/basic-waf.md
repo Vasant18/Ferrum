@@ -1,8 +1,5 @@
-# Level 13 — Basic WAF: Design
+# Basic WAF: Design
 
-**Date:** 2026-09-02
-**Course level:** 13 of 14 (`Build.md` LEVEL 13 — Basic WAF; KB § "Level 13 · Basic WAF")
-**Follows:** Level 12 (Production Features)
 
 ## Scope
 
@@ -29,13 +26,13 @@ Deliverables:
    rule adds points; block only ≥ threshold. A lone quote is 2 points; a
    quote + UNION + comment is a conviction.
 4. **IP reputation** — score sources by their own recent behavior (WAF
-   convictions); repeat offenders get a temporary ban with decay. The L4
+   convictions); repeat offenders get a temporary ban with decay. The health checks
    breaker's philosophy pointed inward at clients.
 5. **Modes** — every WAF ships in detection mode first: `detect` (log +
    metrics, forward anyway) vs `block` (403). Per route.
 
 **Out of scope, recorded:** request-**body** inspection (Ferrum streams
-bodies by design — L1's flat-memory guarantee; buffering bodies for
+bodies by design — the core networking part's flat-memory guarantee; buffering bodies for
 inspection is a different architecture, noted as the honest limitation),
 geo blocking (the KB itself says the interesting part is the plumbing,
 which `allow-cidr`/`deny-cidr` already demonstrate), JS challenges / ML
@@ -45,7 +42,7 @@ which `allow-cidr`/`deny-cidr` already demonstrate), JS challenges / ML
 
 ### 1. A WAF is a middleware — literally
 
-`Waf` implements the L6 `Middleware` trait and slots into the fixed chain
+`Waf` implements the middleware `Middleware` trait and slots into the fixed chain
 order as: **log → request-id → WAF → ratelimit → auth → authz**. Rationale:
 
 - Before ratelimit/auth: a detected attack should never consume a rate
@@ -53,26 +50,25 @@ order as: **log → request-id → WAF → ratelimit → auth → authz**. Ratio
   attribute correctly. (Rate limiting protects the backend from volume;
   the WAF refuses hostility outright — hostility first.)
 - The middleware contract already provides: rejection short-circuiting
-  (never touches a backend, the L6 invariant), response-phase unwind so a
+  (never touches a backend, the middleware invariant), response-phase unwind so a
   403 still carries its request-id and access-log line, per-route config
   via the option partition, and `rejected_by` log attribution.
 - Detection itself is pure sync functions over the head — exactly the
-  shape the L6 trait demands (and the L9 "small state machine" pattern).
+  shape the middleware trait demands (and the OS internals "small state machine" pattern).
 
 Per-route options: `;waf=block` / `;waf=detect`, `;waf-threshold=N`
-(default 10). Off by default like every security opt-in since L8's TLS.
+(default 10). Off by default like every security opt-in since the security and TLS part's TLS.
 
 ### 2. Hand-rolled detectors on the existing `regex` dep — no RegexSet, no Aho-Corasick crate
 
 The KB suggests `RegexSet` + Aho-Corasick as production shape. We already
-have the `regex` crate (L2), but the detectors are deliberately **plain
+have the `regex` crate (routing), but the detectors are deliberately **plain
 string scans over the normalized buffer** where possible and a handful of
 compiled regexes where structure matters. Reasons: the rule count is ~20,
 not CRS's thousands — a linear pass over a normalized string beats the
 setup cost of set-matching machinery at this scale; and the *lesson* is
 normalization + scoring, not matcher engineering. The rules table is a
-`const` array of (pattern-kind, points, name) — data, not code, so the
-quiz can ask "add a rule" meaningfully.
+`const` array of (pattern-kind, points, name) — data, not code, so a reader can ask "add a rule" meaningfully.
 
 ### 3. Normalization is one function with receipts
 
@@ -83,7 +79,7 @@ lowercase, whitespace collapse, `\0` flagged, basic entity decode
 (`&lt; &gt; &quot; &#x..; &#..;`). Path canonicalization resolves `.`/`..`
 segments and flags any attempt to climb above root (`TRAVERSAL_ATTEMPT`)
 even when the result lands innocently — the *attempt* is the signal, since
-the backend's own resolution is unknown. Canonicalize-then-check, the L2
+the backend's own resolution is unknown. Canonicalize-then-check, the routing
 normalization weaponized, per the KB.
 
 ### 4. Scoring and conviction
@@ -98,12 +94,12 @@ In `detect` mode: same logging, request forwarded, `X-Waf-Score` NOT added
 
 ### 5. IP reputation: convictions → strikes → temp ban, lazily decayed
 
-`Reputation`: 16-shard map (the L6/L11 idiom) keyed by client IP. A
+`Reputation`: 16-shard map (the middleware / caching idiom) keyed by client IP. A
 conviction (block-mode score ≥ threshold) adds a strike with a timestamp;
 `strikes >= ban_after` (default 3) within the decay window bans the IP for
-`ban_secs` (default 60, doubling per repeat ban up to 1 h — the L4 breaker
+`ban_secs` (default 60, doubling per repeat ban up to 1 h — the health checks breaker
 backoff, inward). A banned IP's requests get 403 at the WAF step without
-inspection (cheap refusal). Decay is lazy on lookup (the L11 TTL pattern);
+inspection (cheap refusal). Decay is lazy on lookup (the caching TTL pattern);
 `detect` mode records strikes but never bans — reputation enforcement is
 part of enforcement mode. Global flags: `--waf-ban-after`, `--waf-ban-secs`.
 Scope: process-lifetime, memory-only (a restart amnesties — honest for a
@@ -112,7 +108,7 @@ teaching proxy; commercial feeds are the vendors' moat, per the KB).
 ### 6. Observability
 
 `ferrum_waf_events_total{result="convicted"|"detected"|"banned"|"ban_refused"}`
-rendered by `waf.rs` (the L11 pattern), appended to `/metrics`. Access log
+rendered by `waf.rs` (the caching pattern), appended to `/metrics`. Access log
 gains `"waf_score"` (only when > 0, `null` otherwise). Rejections attribute
 as `rejected_by:"waf"` through the existing machinery.
 
@@ -120,7 +116,7 @@ as `rejected_by:"waf"` through the existing machinery.
 
 Signature WAFs are a speed bump, not a wall. Determined attackers bypass
 regex rules; the real fixes live in the application (parameterized queries,
-output encoding). This level buys: blocking the automated 99%, time during
+output encoding). This part buys: blocking the automated 99%, time during
 0-days, and visibility. Body inspection, ML, shared reputation are the
 commercial layers above. Build it knowing what it can and cannot promise.
 
@@ -136,7 +132,7 @@ commercial layers above. Build it knowing what it can and cannot promise.
 | CLI + shared state | `main.rs` (edit) | `--waf-ban-after/-secs`, one `Arc<Reputation>` shared across routes | — |
 | Metrics/log | `metrics.rs` render hook, `observe.rs`, `admin.rs` (edit) | waf_events_total, waf_score field | — |
 
-Chain order lives in `MiddlewareConfig::build` (code, never config), as L6
+Chain order lives in `MiddlewareConfig::build` (code, never config), as middleware
 established.
 
 ## Error handling
@@ -144,9 +140,9 @@ established.
 - The WAF can reject but never error: a normalization pathology (e.g.
   overlong percent sequence) scores points rather than 500s.
 - Reputation lock poisoning: fail open per request (no ban check), the
-  L6/L11 stance.
+  middleware / caching stance.
 - `;waf=` with an unknown mode or non-numeric threshold: startup error
-  (the L5/L6 guardrail posture).
+  (the proxy headers / middleware guardrail posture).
 
 ## Testing
 

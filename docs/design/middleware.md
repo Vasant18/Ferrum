@@ -1,20 +1,16 @@
-# Level 6 — Middleware: Design
+# Middleware: Design
 
-**Date:** 2026-08-09
-**Course:** [Build.md](../../../Build.md) Level 6
-**Status:** approved, ready for implementation planning
-**Mode:** "I implement, you learn" — heavy in-code teaching comments, quiz at the end
 
 ## Goal
 
-Stop bolting cross-cutting features onto the forwarding loop. Levels 1–5 grew
+Stop bolting cross-cutting features onto the forwarding loop. Core networking to proxy headers grew
 `serve_one` into a 270-line function that reads, routes, balances, retries,
 rewrites, and relays. Every feature so far earned its place there because it
 *is* forwarding. Auth, rate limiting, request IDs, and access logging are not
 — they are policy applied *around* forwarding, and each one added inline would
 make the core loop longer and more tangled.
 
-Level 6 builds the architecture that lets those features stack like Lego
+The middleware part builds the architecture that lets those features stack like Lego
 instead of tangling like spaghetti:
 
 1. **A middleware pipeline** — an ordered chain of composable interceptors that
@@ -24,37 +20,37 @@ instead of tangling like spaghetti:
    authorization, rate limiting — enough real policy to prove the abstraction
    carries weight.
 
-The Rust lesson this level exists to teach, per the knowledge base: **traits,
+The Rust lesson this part exists to teach, per the knowledge base: **traits,
 trait objects, and `Box<dyn>` — dynamic dispatch as an explicit engineering
 choice**, plus the concurrency shape of shared mutable state (the rate
 limiter's sharded bucket store).
 
-## Non-goals (owned by later levels, or deliberately dropped)
+## Non-goals (owned by later parts, or deliberately dropped)
 
-Build.md lists eight middleware for this level. Two are deferred and one is
+The course outline lists eight middleware for this part. Two are deferred and one is
 mostly already built:
 
 - **Compression.** Needs a codec dependency (`flate2`/`brotli`), and it
   interacts with body streaming and `Content-Length` rewriting in ways that
-  belong with Level 7's buffer work. Deferred to Level 7.
-- **Metrics.** Level 10 (Observability) owns metrics, tracing, and structured
-  log export. Building a metrics middleware now guarantees Level 10 reworks it.
+  belong with the performance part's buffer work. Deferred to the performance part.
+- **Metrics.** the observability part (Observability) owns metrics, tracing, and structured
+  log export. Building a metrics middleware now guarantees the observability part reworks it.
   The access-log middleware here is deliberately a single `key=value` line, not
   a metrics backend.
-- **Request validation.** Level 1's parser already enforces the validation that
+- **Request validation.** the core networking part's parser already enforces the validation that
   matters at this layer: framing coherence (the CL+TE smuggling vector), head
   size caps, and malformed request lines. A configurable body-size limit is a
-  documented gap, not a Level 6 deliverable.
+  documented gap, not a the middleware part deliverable.
 - **Config-defined chain ordering.** The chain order is fixed in code and
   documented (see below). Which middleware are *enabled* is config; their
-  *sequence* is not. Reordering-as-config is a Level 12 (config/hot-reload)
+  *sequence* is not. Reordering-as-config is a the production features part (config/hot-reload)
   concern.
 - **Static composition (nested generics, Tower's `ServiceBuilder`).** The
   knowledge base is explicit: understand it, don't start there. We build the
   `Vec<Box<dyn Middleware>>` version and document the trade-off.
 - **Trusted-proxy allowlists.** The rate limiter keys on the socket-observed
   peer IP. Deriving a client identity from `X-Forwarded-For` requires a trusted
-  proxy model, which the Level 5 spec already deferred to Level 13.
+  proxy model, which the proxy headers part spec already deferred to the WAF part.
 
 ## Architecture
 
@@ -116,20 +112,20 @@ that Arc is what lets one configured limiter be shared if two routes ever want
 the same bucket namespace (they don't today; each route gets its own).
 
 **Both methods are synchronous.** This is the central design decision of the
-level, and it is a deliberate deviation from the knowledge base's textbook
+part, and it is a deliberate deviation from the knowledge base's textbook
 signature. The KB describes `async handle(request, next) -> Response` — the
 onion made explicit, where `next` invokes the rest of the chain. That signature
 requires the response to be a **value**, and `serve_one` never has one: it
 reads the backend's response head, writes it to the client, and then *streams*
 the body through a 16 KB window (`Conn::copy_body_to`). A 2 GB download costs
 16 KB of memory today. An owned-response middleware contract would mean
-buffering every response body, throwing away Level 1's flat-memory guarantee
-and pre-breaking Level 7.
+buffering every response body, throwing away the core networking part's flat-memory guarantee
+and pre-breaking the performance part.
 
 The two-phase split keeps the onion's semantics without owning the body:
 
 - `on_request` runs **forward** through the chain, before the backend exists.
-- the exchange streams, untouched, exactly as in Level 5.
+- the exchange streams, untouched, exactly as in the proxy headers part.
 - `on_response` runs in **reverse** through the chain — the onion's "way out".
 
 Because neither method awaits, there is no `async fn` in a trait object, no
@@ -148,7 +144,7 @@ own interior mutability without changing every signature.
 pub struct ReqCtx {
     pub peer: SocketAddr,
     pub started: Instant,
-    /// Method + original target/host, captured before Level 5 rewrites them.
+    /// Method + original target/host, captured before the proxy headers part rewrites them.
     pub method: String,
     pub target: String,
     pub host: Option<String>,
@@ -166,7 +162,7 @@ pub struct ReqCtx {
 ```
 
 `ReqCtx` is what makes `on_response` self-sufficient: by the time the response
-comes back, the request head has been rewritten by Level 5, so a middleware
+comes back, the request head has been rewritten by proxy headers, so a middleware
 that needs the *original* method/target/host must read them from the context.
 
 ### The chain and its fixed order
@@ -188,10 +184,10 @@ both are documented extensions.
 ### Where it plugs into `serve_one`
 
 ```
-  read + parse head (L1)
+  read + parse head (core networking)
         │
         ▼
-  route match (L2/L3/L4)            ← chain is per-route, so routing comes first
+  route match (routing / load balancing / health checks)            ← chain is per-route, so routing comes first
         │
         ▼
   ┌────────────────────────┐
@@ -203,13 +199,13 @@ both are documented extensions.
           │        the layers actually entered ──► write 401/403/429 ──► done
           │        NO lease, NO backend socket, NO breaker signal
           ▼
-  pool pick + connect + retry (L3/L4)
+  pool pick + connect + retry (load balancing / health checks)
         │
         ▼
-  strip_hop_by_hop ──► L5 apply_request ──► framing re-declare ──► backend
+  strip_hop_by_hop ──► proxy headers apply_request ──► framing re-declare ──► backend
         │
         ▼
-  read response head (L1)
+  read response head (core networking)
         │
         ▼
   ┌────────────────────────┐
@@ -217,7 +213,7 @@ both are documented extensions.
   │                        │                 RequestId, Log
   └───────┬────────────────┘
           ▼
-  strip_hop_by_hop ──► L5 apply_response ──► framing re-declare ──► client
+  strip_hop_by_hop ──► proxy headers apply_response ──► framing re-declare ──► client
 ```
 
 Three placement decisions, each load-bearing:
@@ -234,14 +230,14 @@ That is the entire value of short-circuiting: a 429 flood costs the backend
 fleet nothing. It also means the chain sits *above* the retry loop, so a
 rejection can never trigger a replay.
 
-**3. Middleware precedes Level 5 on both legs.** On the request leg the chain
+**3. Middleware precedes the proxy headers part on both legs.** On the request leg the chain
 runs before `strip_hop_by_hop` + `apply_request`; on the response leg
 `on_response` runs before `apply_response`. Two consequences, both wanted: an
 operator's explicit `set-resp-header` stays the final word over a
-middleware-injected header (consistent with Level 5's "explicit rules run
+middleware-injected header (consistent with the proxy headers part's "explicit rules run
 last"), and both stages remain *before* the framing re-declaration, so no
 middleware can displace `Content-Length` / `Transfer-Encoding` / `Connection`.
-The Level 1 smuggling guarantees are untouched by anything in this level.
+The core networking part smuggling guarantees are untouched by anything in this part.
 
 ### The reverse-order asymmetry
 
@@ -260,20 +256,20 @@ middleware's `on_response` depends on its own `on_request` having run.
 
 ## Config surface (CLI)
 
-Route options extend the Level 5 `;option` grammar. No new config idiom, and
+Route options extend the proxy headers part `;option` grammar. No new config idiom, and
 the existing severing rule (options split on the first `;`, before the `=`
 target split) already handles values containing `=` and `:`.
 
 **Parser split.** `RewriteRules::from_options` currently *hard-errors* on any
 key it doesn't recognize (`rewrite.rs`: `other => return Err(err(...unknown
-option...))`). Level 6 options would therefore fail startup if simply passed
+option...))`). The middleware part options would therefore fail startup if simply passed
 through. The fix is an explicit partition in `router.rs::resolve_route`: split
-the severed option string into Level 5 keys and Level 6 keys, hand each half to
+the severed option string into the proxy headers part keys and the middleware part keys, hand each half to
 its own parser, and make **`from_options` no longer the arbiter of "unknown"**.
 `middleware::Chain::from_options` owns the final unknown-key error, so a typo
 still fails at startup with exactly one clear message and neither parser
 silently ignores the other's keys. The partition is a static list of the six
-Level 6 key names; a key in neither list is the error case.
+The middleware part key names; a key in neither list is the error case.
 
 | Option | Meaning |
 |--------|---------|
@@ -283,7 +279,7 @@ Level 6 key names; a key in neither list is the error case.
 `auth=basic:USER:PASS` splits on the **first two** colons only; everything after
 the second is the password. So `auth=basic:admin:p:ss` means user `admin`,
 password `p:ss`. A password may therefore contain `:` but not `;` (the option
-separator) — the same restriction Level 5's options already carry, and it gets a
+separator) — the same restriction the proxy headers part's options already carry, and it gets a
 parser test.
 | `realm=NAME` | Realm in the `WWW-Authenticate` challenge (default `ferrum`) |
 | `require-user=USER` | Authorization allowlist. Repeatable |
@@ -291,7 +287,7 @@ parser test.
 | `burst=N` | Bucket capacity (default: one second's worth of `rate`, min 1) |
 
 Global flags: `--no-request-id`, `--no-access-log` (mirroring
-`--no-forwarded`'s shape from Level 5).
+`--no-forwarded`'s shape from proxy headers).
 
 Example:
 
@@ -312,7 +308,7 @@ refusing traffic because you upgraded it is a bad proxy.
 
 - `require-user` on a route with no `auth=` — nothing could ever populate
   `ctx.identity`, so that route would 403 every request forever. This is the
-  Level 6 sibling of Level 5's protected-header guardrail: an incoherent config
+  The middleware part sibling of the proxy headers part's protected-header guardrail: an incoherent config
   fails at boot, not at 3am.
 - `rate=` malformed, or a rate of 0 (`rate=0/s` would reject everything —
   almost certainly a typo for "unlimited", which is expressed by omitting the
@@ -356,7 +352,7 @@ the log middleware needs nothing from the request head. The existing
 `-> {status} {reason}` println becomes redundant and is removed; the balancer's
 pick line **stays**, because it fires once per *attempt* and shows retry
 attribution and in-flight depth that the access log does not. Full log
-consolidation (levels, structured export, sampling) is Level 10's job.
+consolidation (levels, structured export, sampling) is the observability part's job.
 
 ### Authentication (`auth.rs`)
 
@@ -451,13 +447,13 @@ memory pressure becomes an outage.
 This is the one identity in the request that cannot be forged — we watched it
 on the socket. Keying on XFF would let an attacker send a random
 `X-Forwarded-For` per request for unlimited throughput *and* poison the bucket
-of any real IP they chose to name. Level 5 established the same stance for
+of any real IP they chose to name. The proxy headers part established the same stance for
 `X-Real-IP` (overwrite, never trust); this is that principle applied to policy.
 
 **Documented limitation:** when Ferrum itself runs behind another proxy, every
 request arrives from that proxy's IP and all clients share one bucket. The fix
 is a trusted-proxy allowlist that lets us derive the client from XFF *only*
-when the peer is trusted — deferred to Level 13 by the Level 5 spec.
+when the peer is trusted — deferred to the WAF part by the proxy headers part spec.
 
 429 carries `Retry-After`, computed from the token deficit
 (`ceil((1 - tokens) / rate)` seconds, minimum 1).
@@ -471,7 +467,7 @@ Consider a 429 on a `POST` carrying a 10 MB body. We reject before reading that
 body. If we then write the 429 and keep the connection alive, those 10 MB are
 still queued in the socket, and the next `read_head()` parses request-*body*
 bytes as a request line. That is connection desync — the same class of bug
-Level 1 spent two commits closing.
+The core networking part spent two commits closing.
 
 So a rejection must:
 
@@ -510,8 +506,8 @@ so that helper gains a headers parameter.
 ## Data flow
 
 ```
-client req ──► parse + framing (L1)
-           ──► route match (L2/L3/L4)
+client req ──► parse + framing (core networking)
+           ──► route match (routing / load balancing / health checks)
            ──► ReqCtx::new  (peer, started, method, ORIGINAL target/host)
            ──► chain.on_request, forward:
                  0. Log        — no-op inbound (records nothing until response)
@@ -522,27 +518,27 @@ client req ──► parse + framing (L1)
                  4. Authz      — ctx.identity ∈ require-user? or 403
            ──► [reject] drain body (≤64 KB) ──► on_response reverse for entered
                         layers only ──► write status + headers + body ──► END
-           ──► pool pick + connect + retry (L3/L4); ctx.backend/upstream set
-           ──► strip_hop_by_hop ──► L5 apply_request ──► framing ──► backend
+           ──► pool pick + connect + retry (load balancing / health checks); ctx.backend/upstream set
+           ──► strip_hop_by_hop ──► proxy headers apply_request ──► framing ──► backend
 
-backend resp ──► parse head (L1)
+backend resp ──► parse head (core networking)
              ──► chain.on_response, REVERSE:
                    4. Authz     — no-op
                    3. Auth      — no-op
                    2. RateLimit — no-op
                    1. RequestId — echo X-Request-Id onto the response
                    0. Log       — emit the access line (final status, full dur)
-             ──► strip_hop_by_hop ──► L5 apply_response ──► framing ──► client
+             ──► strip_hop_by_hop ──► proxy headers apply_response ──► framing ──► client
 ```
 
-The ordering guarantee that this level exists to establish: **an unauthenticated
+The ordering guarantee that this part exists to establish: **an unauthenticated
 flood against a route with both `auth=` and `rate=` returns 429, not 401.** Rate
 limiting sits outside auth, so the flood is refused before a single credential
 comparison runs. That is the observable proof the chain order is real.
 
 ## Observability
 
-The access log line described above is the level's main output. The existing
+The access log line described above is the part's main output. The existing
 balancer pick line stays; the per-request `-> {status}` line goes away as
 redundant.
 
@@ -556,9 +552,9 @@ without re-reading the command line:
 
 ## Testing
 
-Everything in this level is synchronous and pure over head structs, so it is
-unit-testable end to end with no sockets — the same discipline as Level 3's
-algorithms, Level 4's breaker, and Level 5's transforms.
+Everything in this part is synchronous and pure over head structs, so it is
+unit-testable end to end with no sockets — the same discipline as the load balancing part's
+algorithms, the health checks part's breaker, and the proxy headers part's transforms.
 
 **Chain (`middleware/mod.rs`):**
 
@@ -618,14 +614,14 @@ algorithms, Level 4's breaker, and Level 5's transforms.
     `realm=`, repeated `require-user=`, `rate=N/s`, `rate=N/m`, `burst=`.
 30. Error cases each exit 1: `require-user` without `auth`, `rate=0/s`,
     `burst=0`, malformed `rate=`, unknown auth scheme, `basic:` without `:`.
-31. Level 5 and Level 6 options compose on one route spec
+31. The proxy headers part and the middleware part options compose on one route spec
     (`;strip=/api;auth=basic:u:p;rate=10/s`) — the two grammars must not
     interfere.
 32. A route with no middleware options gets the default chain (log +
-    request-id) and behaves like Level 5.
+    request-id) and behaves like the proxy headers part.
 33. `--no-request-id` / `--no-access-log` clear those, including on the
     catch-all default routes (so the flags are never silent no-ops — the same
-    bug class `--no-forwarded` had to avoid in Level 5).
+    bug class `--no-forwarded` had to avoid in proxy headers).
 
 **Drain (`proxy.rs`):**
 
@@ -672,4 +668,4 @@ All 104 existing tests must stay green. Target **~140 tests**.
    rejection drain, extend `respond_error` with headers, populate
    `ctx.backend`/`upstream`, remove the redundant status println. Tests 34–35;
    all 104 prior tests green.
-7. Live verification, `PROGRESS.md` update, Level 6 quiz.
+7. Live verification, `PROGRESS.md` update.

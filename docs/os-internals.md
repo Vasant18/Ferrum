@@ -1,16 +1,14 @@
-# Level 9 — OS Internals: What Async Actually Is
+# OS Internals: What Async Actually Is
 
-**Date:** 2026-08-21
 **Type:** Theory. No production code changes.
-**Course reference:** `Build.md` LEVEL 9; knowledge base § "Level 9 · OS Internals".
 
 You have written `stream.read(&mut buf).await` a hundred times across eight
-levels. This level opens the floor and shows the machinery underneath —
+parts. This part opens the floor and shows the machinery underneath —
 non-blocking sockets, the kernel readiness APIs, and the Tokio runtime as a
 well-organized event loop.
 
-It is a theory level for a real reason, not as a rest stop: **there is nothing to
-build, because Levels 1–8 already run on this machinery.** The valuable work here
+It is a theory part for a real reason, not as a rest stop: **there is nothing to
+build, because core networking to security and TLS already run on this machinery.** The valuable work here
 is not adding code but *reading the code you already have* through a lower lens
 — and, where that reading turns up something real, saying so. It turned up two
 things (§7).
@@ -85,7 +83,7 @@ That last point is worth pausing on. Ferrum has never called
 `Runtime::new_multi_thread` or configured a worker count; `#[tokio::main]` on
 `async fn main` picks the multi-threaded scheduler by default. Eight OS threads
 exist and steal work from each other, and nothing in this codebase says so
-anywhere. Level 9's job is that this is no longer invisible.
+anywhere. The OS internals part's job is that this is no longer invisible.
 
 ---
 
@@ -120,7 +118,7 @@ Here is one real request through this proxy, layer by layer:
 
 1. `serve_one` reaches `client.read_head().await`, which bottoms out in
    `self.stream.read(&mut self.buf[self.filled..]).await` (`proxy.rs`, inside
-   `Conn::read_head` — the `filled` offset is Level 1's over-read buffer, which is
+   `Conn::read_head` — the `filled` offset is the core networking part's over-read buffer, which is
    why a pipelined request that arrived in the same packet is not lost). Tokio's `TcpStream` attempts the **non-blocking `read()`
    syscall right now**. If data is already buffered in the kernel, it returns
    immediately — no waiting, no reactor involvement, no magic. This fast path is
@@ -167,8 +165,8 @@ is `.await` inside one of those three.
 **Task-per-connection is what sidesteps C10K here.** A task is not a thread: it
 is a state machine on the heap, scheduled onto one of 8 workers. 10,000
 connections means 10,000 parked state machines, not 10,000 stacks. This was
-Level 1's choice, made before there was any vocabulary in the project to justify
-it — this level supplies the vocabulary.
+The core networking part's choice, made before there was any vocabulary in the project to justify
+it — this part supplies the vocabulary.
 
 ### The `.await` map, and what it reveals
 
@@ -203,20 +201,20 @@ hashing, a three-state circuit breaker, and a LIFO connection pool, with **zero*
 production await points. Its 13 awaits are all in tests, where they exist only to
 build real `TcpStream` pairs.
 
-The zeros are not an accident. Four separate levels independently chose to keep
+The zeros are not an accident. Four separate parts independently chose to keep
 their logic *pure and synchronous*:
 
-- **L1** put parsing and framing in `http.rs` as functions over byte slices.
-- **L5** made `rewrite.rs` pure transforms over head structs — "no sockets, no
-  async, no I/O", in that level's own words.
-- **L6** deliberately rejected the textbook `async fn handle(req, next)`
+- **core networking** put parsing and framing in `http.rs` as functions over byte slices.
+- **proxy headers** made `rewrite.rs` pure transforms over head structs — "no sockets, no
+  async, no I/O", in that part's own words.
+- **middleware** deliberately rejected the textbook `async fn handle(req, next)`
   middleware trait for a synchronous two-phase one, because an async trait would
   have needed an owned `Response`, forcing every body to buffer and pre-breaking
-  Level 7's streaming.
-- **L8** made `tls.rs` config-construction only; the handshake `.await` lives in
+  The performance part's streaming.
+- **security and TLS** made `tls.rs` config-construction only; the handshake `.await` lives in
   `main.rs`, not in the module that builds the `ServerConfig`.
 
-Read through Level 9's lens, those four decisions are the same decision: **keep
+Read through the OS internals part's lens, those four decisions are the same decision: **keep
 the state machine small.** Every `.await` in a function becomes a suspension
 point the compiler must be able to resume from, which means every live local
 becomes a field in the generated future. A 500-line `async fn` with 100 await
@@ -245,14 +243,14 @@ function that takes a lock is a plain `fn`, not an `async fn`:
 
 | Function | Signature | Guards |
 |---|---|---|
-| `Server::take_conn` | `fn take_conn(&self) -> Option<Conn<TcpStream>>` | L7 idle pool |
-| `Server::return_conn` | `fn return_conn(&self, conn: Conn<TcpStream>)` | L7 idle pool |
-| `ConnLimiter::try_acquire` | `fn try_acquire(self: &Arc<Self>, ip) -> Result<ConnGuard, Refusal>` | L8 per-IP map |
-| `ConnLimiter::release` | `fn release(&self, ip: IpAddr)` | L8 per-IP map |
-| `RateLimiter::allow` | `fn allow(&self, ip: IpAddr, now: Instant) -> Result<(), u64>` | L6 bucket shards |
+| `Server::take_conn` | `fn take_conn(&self) -> Option<Conn<TcpStream>>` | Performance idle pool |
+| `Server::return_conn` | `fn return_conn(&self, conn: Conn<TcpStream>)` | Performance idle pool |
+| `ConnLimiter::try_acquire` | `fn try_acquire(self: &Arc<Self>, ip) -> Result<ConnGuard, Refusal>` | Security and TLS per-IP map |
+| `ConnLimiter::release` | `fn release(&self, ip: IpAddr)` | Security and TLS per-IP map |
+| `RateLimiter::allow` | `fn allow(&self, ip: IpAddr, now: Instant) -> Result<(), u64>` | Middleware bucket shards |
 
 This is a stronger guarantee than a code-review convention: **you cannot write
-`.await` inside a non-`async fn`,** so the compiler enforces it. Three levels
+`.await` inside a non-`async fn`,** so the compiler enforces it. Three parts
 each wrote a comment explaining why they used `std::sync::Mutex` over
 `tokio::sync::Mutex`; this table is the proof those comments are still true.
 
@@ -264,7 +262,7 @@ inside comments explaining why it is not used** — there is not one real use.
 `File::open`/`std::fs::metadata` to load certificates. This runs in
 `TlsArgs::build()`, which `main.rs` calls **before `TcpListener::bind`** — so it
 executes once, at startup, while the runtime has no request work to starve. That
-ordering was chosen in Level 8 for a different reason (fail with exit 1 before
+ordering was chosen in the security and TLS part for a different reason (fail with exit 1 before
 announcing a listener), and it happens to also be the correct async-hygiene
 answer. Worth noting the coincidence rather than claiming foresight.
 
@@ -275,7 +273,7 @@ a genuine hazard — catastrophic backtracking can turn one crafted path into
 seconds of CPU, which here would mean a frozen worker. It is safe in Ferrum
 because Rust's `regex` crate **has no backtracking and guarantees linear time in
 the input length**; the pathological blowup is not expressible. The safety comes
-from the crate choice made back in Level 2, not from anything the router does.
+from the crate choice made back in routing, not from anything the router does.
 If that dependency were ever swapped for a backtracking engine, this line becomes
 a DoS vector.
 
@@ -283,7 +281,7 @@ a DoS vector.
 
 ## 6. Nginx, revisited
 
-With this level's vocabulary, nginx's design reads fluently:
+With this part's vocabulary, nginx's design reads fluently:
 
 - One **master** process handles config and signals; it forks *N* single-threaded
   **workers**.
@@ -302,7 +300,7 @@ async" pitch in one sentence.
 One asymmetry worth naming: nginx's model is process-per-core with **no** shared
 mutable state between workers, so it has no lock-contention problem to solve.
 Tokio's is threads-per-core with shared state and work stealing, which is why
-Levels 6, 7, and 8 each had to make a deliberate sharding decision (16 hash
+Middleware and performance, and 8 each had to make a deliberate sharding decision (16 hash
 shards, per-`Server` pools, one map behind a mutex). Ferrum pays a cost nginx
 does not, and buys the ability to share a route table and a connection pool
 across all cores without IPC.
@@ -312,7 +310,7 @@ across all cores without IPC.
 ## 7. What this reading actually turned up
 
 Two findings. Neither is a bug; both are the kind of thing only visible from this
-level.
+part.
 
 ### 7.1 Backend addresses are re-resolved on every connect
 
@@ -328,12 +326,12 @@ like `api.internal:8080`, which the shape check happily accepts, it is a
 worker, so it does not freeze a core — but it does consume a blocking-pool thread
 per connect, with **no DNS caching and no respect for TTLs**.
 
-Level 7's connection pooling hides most of this: a pool hit skips `connect`
+The performance part's connection pooling hides most of this: a pool hit skips `connect`
 entirely, so the cost appears only on misses. That is why it has never shown up.
 The clean fix is to resolve once at startup into a `SocketAddr` — but that is a
 *worse* answer for DNS-named backends, where re-resolution is the only way to
 follow a backend that moves. The genuinely correct version is a small resolver
-cache with TTL awareness, which is real work and belongs in a level of its own,
+cache with TTL awareness, which is real work and belongs in a part of its own,
 not smuggled into a theory chapter.
 
 **Recorded, not fixed.**
@@ -349,7 +347,7 @@ multi-threaded scheduler."
 This matters the first time someone tunes the proxy, because the worker count is
 a real dial and it is currently invisible. Not changed, because changing a
 default with no benchmark behind it is exactly the "measure, don't guess" mistake
-the knowledge base warns about in Level 7 — and there is still no benchmark.
+the knowledge base warns about in and there is still no benchmark.
 
 **Recorded, not fixed.**
 
@@ -361,11 +359,11 @@ the knowledge base warns about in Level 7 — and there is still no benchmark.
   reactor here is kqueue. Reading about the completion-based model is the whole
   deliverable.
 - **No runtime tuning.** See §7.2 — no benchmark, no justification.
-- **No DNS caching.** See §7.1 — a real feature, not a theory-level aside.
+- **No DNS caching.** See §7.1 — a real feature, not a theory-only aside.
 - **No `spawn_blocking` introduced.** There is nothing in the request path that
   needs it; adding one for symmetry would be cargo-culting.
-- **No benchmarks.** Level 7 already recorded that no `wrk`/`oha` run exists for
-  this proxy, and that gap is still open. It stays Level 7's debt rather than
+- **No benchmarks.** the performance part already recorded that no `wrk`/`oha` run exists for
+  this proxy, and that gap is still open. It stays the performance part's debt rather than
   getting quietly reassigned here.
 
 ---
@@ -379,8 +377,8 @@ park — costing memory but no thread and no CPU. The reactor (`mio`, over
 registered FD, so waiting is O(ready) rather than O(total) — which is the precise
 reason 10,000 idle connections are cheap and the C10K problem dissolves. The
 executor keeps 8 worker threads polling whatever is ready and steals work between
-them. Ferrum's task-per-connection model from Level 1 rides directly on this, and
-the pure-synchronous modules from Levels 1, 5, 6, and 8 are all the same
+them. Ferrum's task-per-connection model from the core networking part rides directly on this, and
+the pure-synchronous modules from core networking, proxy headers and middleware, and 8 are all the same
 optimization seen from a different angle: keep the generated state machines
 small. The only way to break it is to block a worker — and every lock in this
 codebase is taken inside a non-`async fn`, which makes that particular failure

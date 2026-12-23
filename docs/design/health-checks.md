@@ -1,15 +1,11 @@
-# Level 4 — Health Checks: Design
+# Health Checks: Design
 
-**Date:** 2026-08-05
-**Course:** [Build.md](../../../Build.md) Level 4
-**Status:** approved, ready for implementation planning
-**Mode:** "I implement, you learn" — heavy in-code teaching comments, quiz at the end
 
 ## Goal
 
 Stop sending traffic to backends that are down, route around them
 automatically, and let them rejoin once they recover — without any manual
-intervention. Concretely, the seven Build.md items:
+intervention. Concretely, the seven items in the course outline:
 
 Active health checks, Passive health checks, Retry logic, Exponential backoff,
 Circuit breaker, Failure detection, Recovery logic.
@@ -20,13 +16,13 @@ breaker *is* the circuit breaker, backoff paces its recovery attempts, and
 active/passive checks are just two feeders of the same success/failure signal.
 Retry is the one genuinely separate piece — it acts on the breaker's verdict.
 
-## Non-goals (owned by later levels)
+## Non-goals (owned by later parts)
 
-- **Header rewriting on the probe path (XFF etc.)** — Level 5. The active
+- **Header rewriting on the probe path (XFF etc.)** — the proxy headers part. The active
   prober sends a minimal `GET`, no forwarded headers.
-- **Connection reuse for probes** — Level 7. Each probe opens and closes one
+- **Connection reuse for probes** — the performance part. Each probe opens and closes one
   TCP connection, same as client-facing requests today.
-- **Metrics / structured health events** — Level 10. Observability here is the
+- **Metrics / structured health events** — the observability part. Observability here is the
   existing per-request log line plus a one-line state-transition log.
 - **Configurable per-request retry budgets, hedged requests** — out of scope.
   A single global retry cap is enough to teach the mechanism.
@@ -40,9 +36,9 @@ Retry is the one genuinely separate piece — it acts on the breaker's verdict.
    client request        │ Upstream (Arc, shared)               │
   ───────────► pick() ───►  servers: Vec<Server>                 │
                          │    each Server:                       │
-                         │      inflight: AtomicUsize   (L3)     │
-                         │      ewma_us:  AtomicU64     (L3)     │
-                         │      breaker:  Breaker       (L4 NEW) │
+                         │      inflight: AtomicUsize   (load balancing)     │
+                         │      ewma_us:  AtomicU64     (load balancing)     │
+                         │      breaker:  Breaker       (health checks NEW) │
                          │  available() = breaker.allows_traffic()│
                          └───────┬───────────────────────▲───────┘
              passive feed        │                        │  active feed
@@ -63,7 +59,7 @@ Retry is the one genuinely separate piece — it acts on the breaker's verdict.
   `Server`. `Server::available()` stops returning hardcoded `true` and returns
   `self.breaker.allows_traffic()`. The breaker is **pure sync** (atomics + an
   injected `now: Instant`), so it unit-tests without sockets or sleeping — the
-  same discipline that keeps the L3 algorithms testable.
+  same discipline that keeps the load balancing algorithms testable.
 - **`health.rs`** (new) — the **async** active prober. One tokio task per
   `Upstream`, spawned at startup. Holds `Arc<Upstream>`, ticks on a timer,
   probes due servers over HTTP, feeds results into their breakers. Kept
@@ -96,7 +92,7 @@ speculatively.
 
 - `state: AtomicU8` — `Closed=0`, `Open=1`, `HalfOpen=2`.
 - `open_until_nanos: AtomicU64` — when the Open cooldown ends, as nanoseconds
-  since a process-start `Instant` baseline (same baseline trick as L3's PRNG
+  since a process-start `Instant` baseline (same baseline trick as the load balancing part's PRNG
   seed). Read by the prober's "is this server due?" gate.
 - `backoff_nanos: AtomicU64` — current cooldown length; doubles on each trip,
   capped at `backoff_max`, reset to `backoff_base` on recovery.
@@ -117,7 +113,7 @@ speculatively.
   - **Closed**: `consec_fail = 0` (a good result clears a partial failure run).
   - **Open**: no-op (shouldn't happen — traffic is blocked in Open).
 - `allows_traffic() -> bool`: `state == Closed`. This is what
-  `Server::available()` calls, so **every L3 algorithm already respects it** —
+  `Server::available()` calls, so **every load balancing algorithm already respects it** —
   no selection-logic changes.
 - `probe_due(now) -> Option<Probe>`: the prober's gate.
   - **Closed** → `Some(Normal)` every interval (liveness monitoring).
@@ -166,7 +162,7 @@ holding an `Arc<Upstream>`. Loop:
 2. For each server, ask `breaker.probe_due(now)`. Skip `None`.
 3. For a due server, open a TCP connection (honoring `hc_timeout`, default 1s),
    send `GET <health_path> HTTP/1.1` with `Host` + `Connection: close`, read the
-   response head using the existing L1 helpers. Status `2xx` → `record_success`,
+   response head using the existing core networking helpers. Status `2xx` → `record_success`,
    anything else / connect fail / timeout / parse error → `record_failure`.
 4. Probes run concurrently across servers within a tick (a slow server must not
    delay the others), via `tokio::join`-style fan-out over the pool.
@@ -234,7 +230,7 @@ separator:
 
 `SPEC = algo:server[*weight][,server...][;health=PATH]`. `health=` is optional;
 default `/health`. Placing it in the spec keeps all per-pool config in one place,
-consistent with L3.
+consistent with load balancing.
 
 Global flags (all optional, all defaulted), parsed alongside `--upstream`:
 
@@ -250,7 +246,7 @@ Global flags (all optional, all defaulted), parsed alongside `--upstream`:
 
 Backoff **base** defaults to `1s`, independent of `--hc-interval`, so tuning
 probe frequency doesn't accidentally change recovery pacing. Durations accept
-`s`/`ms` suffixes. Old invocations (no L4 flags, no `;health=`) behave exactly as L3 —
+`s`/`ms` suffixes. Old invocations (no health checks flags, no `;health=`) behave exactly as load balancing —
 every server starts **Closed**, so with no prober configured differently the
 proxy is unchanged until a real failure trips a breaker.
 
@@ -264,7 +260,7 @@ proxy is unchanged until a real failure trips a breaker.
   `health: 127.0.0.1:9001 HalfOpen->Closed (recovered)`
 
 Enough to *watch* a backend get ejected and rejoin under a `curl` loop. Metrics
-are Level 10.
+are the observability part.
 
 ## Testing
 
@@ -291,7 +287,7 @@ Retry-logic tests (`proxy` helpers, no real sockets where avoidable):
 
 Active prober (`health.rs`): a small unit test that a 2xx probe result calls
 `record_success` and a non-2xx / connect-fail calls `record_failure` (the HTTP
-send itself is covered by the L1 client; here we assert the mapping).
+send itself is covered by the core networking client; here we assert the mapping).
 
 Existing 52 tests must keep passing unmodified except mechanical changes where
 `Server::available()` is now breaker-derived (tests that assumed always-available
@@ -324,4 +320,4 @@ default).
 5. CLI: `;health=PATH` spec suffix + global `--hc-*` / `--retries` flags +
    defaults + validation.
 6. Live verification (kill/restart backend, idempotent vs POST), PROGRESS.md
-   update, Level 4 quiz.
+   update.

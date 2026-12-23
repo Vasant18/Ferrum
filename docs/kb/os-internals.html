@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ferrum KB — Level 9: OS Internals</title>
+<title>Ferrum KB — OS Internals</title>
 <meta name="description" content="A complete, plain-English map of the Barracuda Networks product portfolio: every product family (Email, Application, Network, Data Protection, Managed XDR, MSP) and the BarracudaONE platform — what each product is, what it does, and what problem it solves." />
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
@@ -101,18 +101,18 @@
 <body>
 
 <header class="hero">
-  <div class="eyebrow">Ferrum KB &middot; Level 9 of 14 &middot; OS Internals</div>
+  <div class="eyebrow">Ferrum KB &middot; OS Internals</div>
   <h1>OS Internals<br/><span style="font-size:.6em;color:var(--muted)">What async actually is &mdash; from <code>.await</code> down to <code>kevent</code></span></h1>
-  <p class="sub">You have written <code>stream.read(&amp;mut buf).await</code> a hundred times across eight levels. This level opens the floor and shows the machinery underneath: non-blocking sockets, the kernel readiness APIs, and the Tokio runtime as a well-organized event loop. It is a <strong>theory level</strong> for a real reason &mdash; there is nothing to build, because Levels 1&ndash;8 already run on this machinery. The work is reading the code you already have through a lower lens, and where that reading turns up something real, saying so. It turned up two things.</p>
+  <p class="sub">You have written <code>stream.read(&amp;mut buf).await</code> a hundred times across eight parts. This part opens the floor and shows the machinery underneath: non-blocking sockets, the kernel readiness APIs, and the Tokio runtime as a well-organized event loop. It is a <strong>theory part</strong> for a real reason &mdash; there is nothing to build, because core networking to security and TLS already run on this machinery. The work is reading the code you already have through a lower lens, and where that reading turns up something real, saying so. It turned up two things.</p>
   <div class="badges">
-    <span class="badge">Audience: Vessey (revising the build)</span>
+    <span class="badge">Audience: engineers who want to know how a proxy works</span>
     <span class="badge">Scope: async runtime, kqueue/epoll, no code changed</span>
     <span class="badge">Reading time: ~24 min</span>
   </div>
   <p class="muted" style="margin-top:18px">
     <a href="index.html">&larr; Course index</a> &nbsp;&middot;&nbsp;
-    <a href="Level-08-Security-TLS.html">&larr; Level 8: Security &amp; TLS</a> &nbsp;&middot;&nbsp;
-    <a href="Level-10-Observability.html">Level 10: Observability &rarr;</a>
+    <a href="security-tls.html">&larr; Security &amp; TLS</a> &nbsp;&middot;&nbsp;
+    <a href="observability.html">Observability &rarr;</a>
   </p>
 </header>
 
@@ -133,14 +133,14 @@
   <h2>Compare</h2>
   <a href="#industry">How the Industry Does It</a>
   <h2>Reference</h2>
-  <a href="#quiz">Quiz</a>
+  <a href="#quiz">Questions</a>
   <a href="#cheatsheet">Cheat Sheet &amp; Glossary</a>
 </nav>
 
 <main>
 <section id="exec-summary">
   <h2>Executive Summary</h2>
-  <p class="lead">Async is not magic. It is a compiler-generated state machine riding a kernel readiness API, and Ferrum has been running on it since Level 1.</p>
+  <p class="lead">Async is not magic. It is a compiler-generated state machine riding a kernel readiness API, and Ferrum has been running on it since the core networking part.</p>
   <p>A blocking <code>read()</code> on a socket with no data parks the calling thread until bytes arrive. Fine for one connection, fatal for ten thousand &mdash; that is the <strong>C10K problem</strong>, and it is why every serious proxy is event-driven. The fix changes the question from <em>"give me data on THIS socket, I'll wait"</em> to <em>"here are 10,000 sockets, wake me when ANY has data."</em> Two ingredients make that possible: <code>O_NONBLOCK</code> sockets (Tokio sets these, Ferrum never does) and a kernel readiness API.</p>
   <p>That API evolved: <code>select()</code> and <code>poll()</code> re-scan every watched FD on every call &mdash; <strong>O(n)</strong> &mdash; while <code>epoll</code> (Linux) and <code>kqueue</code> (BSD/macOS) register FDs once in a kernel object and return only the ready ones &mdash; <strong>O(ready)</strong>. That O(n)&nbsp;&rarr;&nbsp;O(ready) transition is the whole ballgame: it is the precise reason 9,999 idle connections cost nothing until they have data.</p>
   <p>On this machine (Darwin 25.6.0 arm64) the reactor is <strong>kqueue, not epoll</strong>, wrapped by <code>mio 1.2.2</code> &mdash; a transitive dependency Ferrum never names. The runtime is <code>tokio 1.53.1</code> with <code>features = ["full"]</code>, giving a multi-threaded work-stealing scheduler with <strong>8 worker threads</strong> (one per core), all implied by <code>#[tokio::main]</code> and stated nowhere in the source.</p>
@@ -149,7 +149,7 @@
 
 <section id="big-picture">
   <h2>The Big Picture</h2>
-  <p>Level 9 does not add a stage to the request pipeline &mdash; it explains the substrate <em>every</em> stage already stands on. The highlighted layer below is the one this level makes visible: the executor + reactor loop that sits underneath every <code>.await</code> in the proxy, from <code>accept()</code> in <code>main.rs</code> through <code>read_head</code> in <code>proxy.rs</code>.</p>
+  <p>The OS internals part does not add a stage to the request pipeline &mdash; it explains the substrate <em>every</em> stage already stands on. The highlighted layer below is the one this part makes visible: the executor + reactor loop that sits underneath every <code>.await</code> in the proxy, from <code>accept()</code> in <code>main.rs</code> through <code>read_head</code> in <code>proxy.rs</code>.</p>
   <figure>
 <pre class="mermaid">
 flowchart TD
@@ -163,14 +163,14 @@ flowchart TD
   EXE -.->|"re-poll task"| SM
   SM -.->|"resume at await point"| APP
 </pre>
-<figcaption>The layers this level exposes. Solid arrows are the "park" direction (app code compiles down to a state machine that registers interest and sleeps); dashed arrows are the "wake" direction (the kernel signals readiness, the reactor wakes the task, the executor re-polls, and the state machine resumes exactly where it paused). Nothing here is new code &mdash; it is what Levels 1&ndash;8 have always run on.</figcaption>
+<figcaption>The layers this part exposes. Solid arrows are the "park" direction (app code compiles down to a state machine that registers interest and sleeps); dashed arrows are the "wake" direction (the kernel signals readiness, the reactor wakes the task, the executor re-polls, and the state machine resumes exactly where it paused). Nothing here is new code &mdash; it is what core networking to security and TLS have always run on.</figcaption>
   </figure>
   <div class="callout analogy"><strong>Analogy:</strong> Blocking I/O is a waiter standing at your table until you decide your order. Async is the waiter handing you a pager and serving other tables; the kitchen bell (kqueue) tells them which pager to buzz. The waiter never stands idle at a silent table &mdash; and 10,000 tables need only as many waiters as there are tables <em>currently talking</em>.</div>
 </section>
 
 <section id="c10k">
   <h2>1 &middot; The Problem: <code>read()</code> Blocks</h2>
-  <p class="lead">Everything in this level exists to escape one fact: a naive <code>read()</code> parks a whole OS thread just to wait for bytes.</p>
+  <p class="lead">Everything in this part exists to escape one fact: a naive <code>read()</code> parks a whole OS thread just to wait for bytes.</p>
   <p>A normal blocking <code>read()</code> on a socket with no data parks the calling thread until bytes arrive. That is fine for one connection and fatal for many. Thread-per-connection at 10,000 connections means <strong>10,000 threads</strong>, each with a stack measured in hundreds of KB to megabytes, and a scheduler doing nothing but context-switching between them. This is the <strong>C10K problem</strong>, and it is the reason every serious proxy &mdash; nginx, HAProxy, Envoy, and Ferrum &mdash; is event-driven rather than thread-per-connection.</p>
   <p>The fix is to change the question being asked:</p>
 <pre class="art">Blocking asks:       "give me data on THIS socket — I'll wait."
@@ -233,7 +233,7 @@ Event-driven asks:   "here are 10,000 sockets — wake me when ANY has data."</p
       <p><code>features = ["full"]</code> &rarr; the <strong>multi-threaded</strong> scheduler. Default worker count is one per core &rarr; <strong>8 workers</strong> here (<code>hw.ncpu = 8</code>).</p>
     </div>
   </div>
-  <p>That last point is worth pausing on. Ferrum has never called <code>Runtime::new_multi_thread</code> or configured a worker count. <code>#[tokio::main]</code> on <code>async fn main</code> picks the multi-threaded scheduler by default. <strong>Eight OS threads exist and steal work from each other, and nothing in this codebase says so anywhere.</strong> Level 9's job is that this is no longer invisible &mdash; and finding &sect;7.2 records it explicitly as a latent tuning surprise.</p>
+  <p>That last point is worth pausing on. Ferrum has never called <code>Runtime::new_multi_thread</code> or configured a worker count. <code>#[tokio::main]</code> on <code>async fn main</code> picks the multi-threaded scheduler by default. <strong>Eight OS threads exist and steal work from each other, and nothing in this codebase says so anywhere.</strong> The OS internals part's job is that this is no longer invisible &mdash; and finding &sect;7.2 records it explicitly as a latent tuning surprise.</p>
   <div class="callout warn"><strong>Watch out:</strong> <code>features = ["full"]</code> reads like "give me every feature" but it is also the thing that selects the multi-threaded scheduler and the blocking pool. The runtime's entire shape &mdash; 8 workers, work stealing, a separate blocking pool &mdash; is implied by that one line and <code>#[tokio::main]</code>, and stated in no comment. See the second finding.</div>
 </section>
 
@@ -273,7 +273,7 @@ sequenceDiagram
   </figure>
 
   <ol class="flow">
-    <li><strong>The read attempt (fast path first).</strong> <code>serve_one</code> reaches <code>client.read_head().await</code>, which bottoms out in <code>self.stream.read(&amp;mut self.buf[self.filled..]).await</code> (<code>proxy.rs:130</code>, inside <code>Conn::read_head</code>). The <code>filled</code> offset is Level 1's over-read buffer, which is why a pipelined request that arrived in the same packet is not lost. Tokio's <code>TcpStream</code> attempts the <strong>non-blocking <code>read()</code> syscall right now</strong>. If data is already buffered in the kernel, it returns immediately &mdash; no waiting, no reactor involvement, no magic. This fast path is the common case.</li>
+    <li><strong>The read attempt (fast path first).</strong> <code>serve_one</code> reaches <code>client.read_head().await</code>, which bottoms out in <code>self.stream.read(&amp;mut self.buf[self.filled..]).await</code> (<code>proxy.rs:130</code>, inside <code>Conn::read_head</code>). The <code>filled</code> offset is the core networking part's over-read buffer, which is why a pipelined request that arrived in the same packet is not lost. Tokio's <code>TcpStream</code> attempts the <strong>non-blocking <code>read()</code> syscall right now</strong>. If data is already buffered in the kernel, it returns immediately &mdash; no waiting, no reactor involvement, no magic. This fast path is the common case.</li>
     <li><strong><code>EWOULDBLOCK</code>? Park.</strong> The future registers interest &mdash; <em>"wake task&nbsp;#417 when FD&nbsp;12 is readable"</em> &mdash; with the reactor, stores a <code>Waker</code>, and returns <code>Poll::Pending</code>. The task is now parked: <strong>zero CPU, no thread held</strong>, and its only cost is the memory of its own state machine.</li>
     <li><strong>The executor keeps working.</strong> It runs other ready tasks on its worker threads. Idle workers <strong>steal</strong> queued tasks from busy ones, which is why one slow connection does not starve a core.</li>
     <li><strong>The kernel signals.</strong> Bytes arrive on FD&nbsp;12. The reactor's <code>kevent()</code> call returns, the reactor looks up FD&nbsp;12 &rarr; <code>waker.wake()</code> &rarr; task&nbsp;#417 goes back on a run queue.</li>
@@ -291,7 +291,7 @@ sequenceDiagram
       <tr><td><code>health.rs:70</code></td><td>One task per concurrent health probe</td><td>One probe round</td></tr>
     </tbody>
   </table>
-  <p>That is the whole concurrency structure of an 8,800-line proxy. Everything else is <code>.await</code> inside one of those three. <strong>Task-per-connection is what sidesteps C10K here:</strong> a task is not a thread &mdash; it is a state machine on the heap, scheduled onto one of 8 workers. 10,000 connections means 10,000 parked state machines, not 10,000 stacks. This was Level 1's choice, made before there was any vocabulary in the project to justify it; this level supplies the vocabulary.</p>
+  <p>That is the whole concurrency structure of an 8,800-line proxy. Everything else is <code>.await</code> inside one of those three. <strong>Task-per-connection is what sidesteps C10K here:</strong> a task is not a thread &mdash; it is a state machine on the heap, scheduled onto one of 8 workers. 10,000 connections means 10,000 parked state machines, not 10,000 stacks. This was the core networking part's choice, made before there was any vocabulary in the project to justify it; this part supplies the vocabulary.</p>
 </section>
 
 <section id="await-map">
@@ -317,16 +317,16 @@ sequenceDiagram
   <p><strong>Only three files in an 8,800-line crate contain a production <code>.await</code>.</strong> Everything else &mdash; all seven load-balancing algorithms, the circuit breaker, the connection pool, the router, the header rewriter, all five middleware, the TLS config builder, the connection limiter, the CIDR matcher &mdash; is entirely synchronous code that happens to be <em>called from</em> async contexts.</p>
   <p><code>balancer.rs</code> is the sharpest case: 1,750+ lines implementing round-robin, weighted RR, random, least-connections, least-response-time, IP hash, consistent hashing, a three-state circuit breaker, and a LIFO connection pool, with <strong>zero</strong> production await points. Its 13 awaits are all in tests, where they exist only to build real <code>TcpStream</code> pairs.</p>
 
-  <h3>Four levels, one un-named optimization</h3>
-  <p>The zeros are not an accident. Four separate levels independently chose to keep their logic pure and synchronous:</p>
+  <h3>Four parts, one un-named optimization</h3>
+  <p>The zeros are not an accident. Four separate parts independently chose to keep their logic pure and synchronous:</p>
   <div class="grid2">
-    <div class="card"><span class="tag beg">L1</span><h4>http.rs</h4><p>Parsing and framing as functions over byte slices &mdash; no sockets in the parser.</p></div>
-    <div class="card"><span class="tag beg">L5</span><h4>rewrite.rs</h4><p>Pure transforms over head structs &mdash; "no sockets, no async, no I/O", in that level's own words.</p></div>
-    <div class="card"><span class="tag beg">L6</span><h4>middleware</h4><p>Deliberately rejected the textbook <code>async fn handle(req, next)</code> trait for a synchronous two-phase one (see below).</p></div>
-    <div class="card"><span class="tag beg">L8</span><h4>tls.rs</h4><p>Config construction only; the handshake <code>.await</code> lives in <code>main.rs</code>, not in the module that builds the <code>ServerConfig</code>.</p></div>
+    <div class="card"><span class="tag beg">Core networking</span><h4>http.rs</h4><p>Parsing and framing as functions over byte slices &mdash; no sockets in the parser.</p></div>
+    <div class="card"><span class="tag beg">Proxy headers</span><h4>rewrite.rs</h4><p>Pure transforms over head structs &mdash; "no sockets, no async, no I/O", in that part's own words.</p></div>
+    <div class="card"><span class="tag beg">Middleware</span><h4>middleware</h4><p>Deliberately rejected the textbook <code>async fn handle(req, next)</code> trait for a synchronous two-phase one (see below).</p></div>
+    <div class="card"><span class="tag beg">Security and TLS</span><h4>tls.rs</h4><p>Config construction only; the handshake <code>.await</code> lives in <code>main.rs</code>, not in the module that builds the <code>ServerConfig</code>.</p></div>
   </div>
-  <p>Read through Level 9's lens, those four decisions are the same decision: <strong>keep the state machine small.</strong> Every <code>.await</code> in a function becomes a suspension point the compiler must be able to resume from, which means every live local becomes a field in the generated future. The pure-sync modules generate <em>none</em> at all. That is why <code>serve_one</code> being long is tolerable but <code>rewrite.rs</code> being async would not have been.</p>
-  <div class="callout"><strong>Why L6 rejected <code>async fn handle(req, next) -&gt; Response</code>.</strong> An async middleware trait would have forced two things: an <em>owned</em> <code>Response</code> return value (so every body must be buffered into memory before the next stage runs), and an async suspension point in every middleware. The first pre-breaks Level 7's streaming &mdash; you cannot stream a body you have already collected into a <code>Vec</code>. So L6 chose a synchronous two-phase trait instead, and the streaming path survived to be built.</div>
+  <p>Read through the OS internals part's lens, those four decisions are the same decision: <strong>keep the state machine small.</strong> Every <code>.await</code> in a function becomes a suspension point the compiler must be able to resume from, which means every live local becomes a field in the generated future. The pure-sync modules generate <em>none</em> at all. That is why <code>serve_one</code> being long is tolerable but <code>rewrite.rs</code> being async would not have been.</p>
+  <div class="callout"><strong>Why middleware rejected <code>async fn handle(req, next) -&gt; Response</code>.</strong> An async middleware trait would have forced two things: an <em>owned</em> <code>Response</code> return value (so every body must be buffered into memory before the next stage runs), and an async suspension point in every middleware. The first pre-breaks the performance part's streaming &mdash; you cannot stream a body you have already collected into a <code>Vec</code>. So middleware chose a synchronous two-phase trait instead, and the streaming path survived to be built.</div>
 </section>
 
 <section id="no-lock">
@@ -344,14 +344,14 @@ sequenceDiagram
   <table>
     <thead><tr><th>Function</th><th>Signature (abbreviated)</th><th>Guards</th></tr></thead>
     <tbody>
-      <tr><td><code>Server::take_conn</code></td><td><code>fn take_conn(&amp;self) -&gt; Option&lt;Conn&lt;TcpStream&gt;&gt;</code></td><td>L7 idle pool</td></tr>
-      <tr><td><code>Server::return_conn</code></td><td><code>fn return_conn(&amp;self, conn: Conn&lt;TcpStream&gt;)</code></td><td>L7 idle pool</td></tr>
-      <tr><td><code>ConnLimiter::try_acquire</code></td><td><code>fn try_acquire(self: &amp;Arc&lt;Self&gt;, ip) -&gt; Result&lt;ConnGuard, Refusal&gt;</code></td><td>L8 per-IP map</td></tr>
-      <tr><td><code>ConnLimiter::release</code></td><td><code>fn release(&amp;self, ip: IpAddr)</code></td><td>L8 per-IP map</td></tr>
-      <tr><td><code>RateLimiter::allow</code></td><td><code>fn allow(&amp;self, ip: IpAddr, now: Instant) -&gt; Result&lt;(), u64&gt;</code></td><td>L6 bucket shards</td></tr>
+      <tr><td><code>Server::take_conn</code></td><td><code>fn take_conn(&amp;self) -&gt; Option&lt;Conn&lt;TcpStream&gt;&gt;</code></td><td>Performance idle pool</td></tr>
+      <tr><td><code>Server::return_conn</code></td><td><code>fn return_conn(&amp;self, conn: Conn&lt;TcpStream&gt;)</code></td><td>Performance idle pool</td></tr>
+      <tr><td><code>ConnLimiter::try_acquire</code></td><td><code>fn try_acquire(self: &amp;Arc&lt;Self&gt;, ip) -&gt; Result&lt;ConnGuard, Refusal&gt;</code></td><td>Security and TLS per-IP map</td></tr>
+      <tr><td><code>ConnLimiter::release</code></td><td><code>fn release(&amp;self, ip: IpAddr)</code></td><td>Security and TLS per-IP map</td></tr>
+      <tr><td><code>RateLimiter::allow</code></td><td><code>fn allow(&amp;self, ip: IpAddr, now: Instant) -&gt; Result&lt;(), u64&gt;</code></td><td>Middleware bucket shards</td></tr>
     </tbody>
   </table>
-  <div class="callout danger"><strong>This is stronger than a code-review convention.</strong> You <em>cannot write <code>.await</code> inside a non-<code>async fn</code></em> &mdash; it is a compile error. So the compiler enforces "never hold a lock across an <code>.await</code>" rather than trusting a reviewer to spot it. Three levels each wrote a comment explaining why they used <code>std::sync::Mutex</code> over <code>tokio::sync::Mutex</code>; this signature list is the proof those comments are still true. A comment can rot; a plain <code>fn</code> signature cannot silently grow an <code>.await</code>.</div>
+  <div class="callout danger"><strong>This is stronger than a code-review convention.</strong> You <em>cannot write <code>.await</code> inside a non-<code>async fn</code></em> &mdash; it is a compile error. So the compiler enforces "never hold a lock across an <code>.await</code>" rather than trusting a reviewer to spot it. Three parts each wrote a comment explaining why they used <code>std::sync::Mutex</code> over <code>tokio::sync::Mutex</code>; this signature list is the proof those comments are still true. A comment can rot; a plain <code>fn</code> signature cannot silently grow an <code>.await</code>.</div>
   <p>Corroborating facts, verified against the tree: <code>tokio::sync</code> appears in this codebase <strong>only inside comments explaining why it is not used</strong> &mdash; there is not one real use. <code>spawn_blocking</code> appears <strong>zero</strong> times. <code>thread::sleep</code> appears <strong>zero</strong> times.</p>
 
   <h3>Causes 1 and 2 audited</h3>
@@ -359,47 +359,47 @@ sequenceDiagram
     <div class="card">
       <span class="tag tech">Cause 1</span>
       <h4>Synchronous <code>std::fs</code>: present but harmless</h4>
-      <p><code>tls.rs</code> uses <code>File::open</code> / <code>std::fs::metadata</code> to load certificates. This runs in <code>TlsArgs::build()</code>, which <code>main.rs</code> calls <strong>before <code>TcpListener::bind</code></strong> &mdash; so it executes once, at startup, while the runtime has no request work to starve. Level 8 chose that ordering to fail with exit&nbsp;1 before announcing a listener; the async-hygiene benefit is a coincidence, recorded as one rather than claimed as foresight. For it to become a bug, the file read would have to move <em>into the request path</em>.</p>
+      <p><code>tls.rs</code> uses <code>File::open</code> / <code>std::fs::metadata</code> to load certificates. This runs in <code>TlsArgs::build()</code>, which <code>main.rs</code> calls <strong>before <code>TcpListener::bind</code></strong> &mdash; so it executes once, at startup, while the runtime has no request work to starve. The security and TLS part chose that ordering to fail with exit&nbsp;1 before announcing a listener; the async-hygiene benefit is a coincidence, recorded as one rather than claimed as foresight. For it to become a bug, the file read would have to move <em>into the request path</em>.</p>
     </div>
     <div class="card">
       <span class="tag tech">Cause 2</span>
       <h4>CPU-bound regex: safe for a non-obvious reason</h4>
-      <p><code>router.rs:53</code> runs <code>re.is_match(path)</code> on the worker thread for every request matched against a <code>~regex</code> route. In nginx or any PCRE-based proxy this would be a genuine hazard &mdash; catastrophic backtracking can turn one crafted path into seconds of CPU, freezing a worker. It is safe in Ferrum only because Rust's <code>regex</code> crate <strong>has no backtracking and guarantees linear time in the input length</strong>; the pathological blowup is not expressible. The safety comes from a Level 2 dependency choice. Swap that crate for a backtracking engine and this line becomes a DoS vector.</p>
+      <p><code>router.rs:53</code> runs <code>re.is_match(path)</code> on the worker thread for every request matched against a <code>~regex</code> route. In nginx or any PCRE-based proxy this would be a genuine hazard &mdash; catastrophic backtracking can turn one crafted path into seconds of CPU, freezing a worker. It is safe in Ferrum only because Rust's <code>regex</code> crate <strong>has no backtracking and guarantees linear time in the input length</strong>; the pathological blowup is not expressible. The safety comes from a the routing part dependency choice. Swap that crate for a backtracking engine and this line becomes a DoS vector.</p>
     </div>
   </div>
 </section>
 
 <section id="findings">
   <h2>7 &middot; Two Findings This Reading Turned Up</h2>
-  <p class="lead">Neither is a bug; both are the kind of thing only visible from this level. Both are <strong>recorded, not fixed</strong> &mdash; and the "not fixed" is a deliberate call, not laziness.</p>
+  <p class="lead">Neither is a bug; both are the kind of thing only visible from this part. Both are <strong>recorded, not fixed</strong> &mdash; and the "not fixed" is a deliberate call, not laziness.</p>
 
   <article class="concept">
     <h3>7.1 &middot; Backend addresses are re-resolved on every connect</h3>
     <p><code>Server.addr</code> is a <code>String</code> (<code>balancer.rs:402</code>). Startup validation (<code>balancer.rs:973</code>) only checks the <em>shape</em> &mdash; a non-empty host and a port that parses as a <code>u16</code>&nbsp;&ge;&nbsp;1 &mdash; and then keeps the string. So <code>TcpStream::connect(&amp;addr)</code> at <code>proxy.rs:853</code> goes through <code>ToSocketAddrs</code> on <em>every</em> pool miss.</p>
     <p>For an IP literal like <code>127.0.0.1:9001</code> that parse is trivial. For a DNS name like <code>api.internal:8080</code>, which the shape check happily accepts, it is a <code>getaddrinfo</code> call. Tokio routes that through its <strong>blocking pool</strong> rather than the worker, so it does not freeze a core &mdash; but it does consume a blocking-pool thread per connect, with <strong>no DNS caching and no respect for TTLs</strong>.</p>
-    <p>Level 7's connection pooling hides most of this: a pool hit skips <code>connect</code> entirely, so the cost appears only on misses. That is why it has never shown up. The clean-looking fix &mdash; resolve once at startup into a <code>SocketAddr</code> &mdash; is a <em>worse</em> answer for DNS-named backends, where re-resolution is the only way to follow a backend that moves. The genuinely correct version is a small resolver cache with TTL awareness, which is real work and belongs in a level of its own, not smuggled into a theory chapter.</p>
+    <p>The performance part's connection pooling hides most of this: a pool hit skips <code>connect</code> entirely, so the cost appears only on misses. That is why it has never shown up. The clean-looking fix &mdash; resolve once at startup into a <code>SocketAddr</code> &mdash; is a <em>worse</em> answer for DNS-named backends, where re-resolution is the only way to follow a backend that moves. The genuinely correct version is a small resolver cache with TTL awareness, which is real work and belongs in a part of its own, not smuggled into a theory chapter.</p>
     <p class="muted"><strong>Recorded, not fixed.</strong></p>
   </article>
 
   <article class="concept">
     <h3>7.2 &middot; The runtime's shape is entirely implicit</h3>
     <p>Eight worker threads, a multi-threaded work-stealing scheduler, and a blocking pool all exist because <code>#[tokio::main]</code> defaults to them. Nothing in the codebase mentions any of it. <code>features = ["full"]</code> in <code>Cargo.toml</code> is the only hint, and it points the wrong way &mdash; it reads like "give me everything" rather than "select the multi-threaded scheduler."</p>
-    <p>This matters the first time someone tunes the proxy, because the worker count is a real dial and it is currently invisible. Not changed, because changing a default with no benchmark behind it is exactly the "measure, don't guess" mistake the KB warns about in Level 7 &mdash; and there is still no benchmark.</p>
+    <p>This matters the first time someone tunes the proxy, because the worker count is a real dial and it is currently invisible. Not changed, because changing a default with no benchmark behind it is exactly the "measure, don't guess" mistake the KB warns about in and there is still no benchmark.</p>
     <p class="muted"><strong>Recorded, not fixed.</strong></p>
   </article>
 
-  <div class="callout warn"><strong>Deliberately not done, and why.</strong> No <code>io_uring</code> experiment (Linux-only; this machine is kqueue). No runtime tuning (see 7.2 &mdash; no benchmark to justify it). No DNS caching (see 7.1 &mdash; a real feature, not a theory aside). No <code>spawn_blocking</code> added for symmetry (nothing in the request path needs it; adding one would be cargo-culting). No benchmarks &mdash; the missing <code>wrk</code>/<code>oha</code> baseline stays Level 7's recorded debt rather than being quietly reassigned here.</div>
+  <div class="callout warn"><strong>Deliberately not done, and why.</strong> No <code>io_uring</code> experiment (Linux-only; this machine is kqueue). No runtime tuning (see 7.2 &mdash; no benchmark to justify it). No DNS caching (see 7.1 &mdash; a real feature, not a theory aside). No <code>spawn_blocking</code> added for symmetry (nothing in the request path needs it; adding one would be cargo-culting). No benchmarks &mdash; the missing <code>wrk</code>/<code>oha</code> baseline stays the performance part's recorded debt rather than being quietly reassigned here.</div>
 </section>
 
 <section id="code-map">
   <h2>8 &middot; Code Map</h2>
-  <p>Level 9 changed <strong>no production code</strong>. This table maps the files and functions the <em>reading</em> touched &mdash; where the machinery lives, verified against <code>rproxy/src/</code>. Line numbers follow the Level 9 write-up (<code>docs/level-9-os-internals.md</code>); the mechanisms are confirmed present, and a few sites have drifted by a handful of lines as the tree evolved (noted below).</p>
+  <p>The OS internals part changed <strong>no production code</strong>. This table maps the files and functions the <em>reading</em> touched &mdash; where the machinery lives, verified against <code>rproxy/src/</code>. Line numbers follow the OS internals part write-up (<code>docs/os-internals.md</code>); the mechanisms are confirmed present, and a few sites have drifted by a handful of lines as the tree evolved (noted below).</p>
   <table>
     <thead><tr><th>File / function</th><th>Role in the async story</th></tr></thead>
     <tbody>
-      <tr><td><code>proxy.rs</code> &middot; <code>Conn::read_head</code> (<code>proxy.rs:114</code>)</td><td>The traced <code>.await</code>: <code>self.stream.read(&amp;mut self.buf[self.filled..]).await</code> (<code>proxy.rs:130</code>), with the <code>filled</code> over-read buffer from Level 1</td></tr>
+      <tr><td><code>proxy.rs</code> &middot; <code>Conn::read_head</code> (<code>proxy.rs:114</code>)</td><td>The traced <code>.await</code>: <code>self.stream.read(&amp;mut self.buf[self.filled..]).await</code> (<code>proxy.rs:130</code>), with the <code>filled</code> over-read buffer from core networking</td></tr>
       <tr><td><code>proxy.rs</code> &middot; backend connect</td><td><code>TcpStream::connect(&amp;addr)</code> on every pool miss (finding 7.1); the doc cites <code>proxy.rs:853</code>, present in the current tree wrapped in <code>tokio::time::timeout(...)</code></td></tr>
-      <tr><td><code>proxy.rs</code> &middot; <code>take_conn</code> / <code>return_conn</code></td><td>Plain <code>fn</code>s guarding the L7 idle pool &mdash; locks that cannot cross <code>.await</code></td></tr>
+      <tr><td><code>proxy.rs</code> &middot; <code>take_conn</code> / <code>return_conn</code></td><td>Plain <code>fn</code>s guarding the performance idle pool &mdash; locks that cannot cross <code>.await</code></td></tr>
       <tr><td><code>main.rs</code> &middot; accept loop + spawn (<code>main.rs:291</code>)</td><td>One <code>tokio::spawn</code> per accepted connection &mdash; task-per-connection; also where the TLS handshake <code>.await</code> lives</td></tr>
       <tr><td><code>health.rs</code> &middot; <code>spawn_probers</code> (<code>health.rs:25</code>) + probe fan-out (<code>health.rs:70</code>)</td><td>The other two spawn sites: one prober per upstream, one task per concurrent probe</td></tr>
       <tr><td><code>balancer.rs</code> &middot; <code>Server</code> / algorithms</td><td>1,750+ lines, seven algorithms, breaker, LIFO pool &mdash; <strong>zero production <code>.await</code></strong>; <code>Server.addr: String</code> (<code>balancer.rs:402</code>), shape-only validation (<code>balancer.rs:973</code>)</td></tr>
@@ -415,8 +415,8 @@ sequenceDiagram
   <h2>9 &middot; How the Industry Does It</h2>
   <p class="lead">Everyone solves C10K the same way &mdash; an <code>epoll</code>/<code>kqueue</code> event loop over non-blocking sockets. The differences are <em>who writes the state machines</em> and <em>whether workers share memory</em>.</p>
 
-  <h3>nginx, read back through this level's vocabulary</h3>
-  <p>With Level 9's words, nginx's design reads fluently:</p>
+  <h3>nginx, read back through this part's vocabulary</h3>
+  <p>With the OS internals part's words, nginx's design reads fluently:</p>
   <ul>
     <li>One <strong>master</strong> process handles config and signals; it forks <em>N</em> single-threaded <strong>workers</strong>.</li>
     <li>Each worker runs <code>epoll_wait</code> in a loop &mdash; the same loop <code>mio</code> runs.</li>
@@ -424,7 +424,7 @@ sequenceDiagram
     <li><code>SO_REUSEPORT</code> lets every worker accept on the same port, with the kernel spreading load.</li>
   </ul>
   <div class="callout analogy"><strong>The one-sentence version:</strong> Tokio and nginx are the same architecture wearing different clothes &mdash; both are an epoll/kqueue event loop over non-blocking sockets. The only difference is who writes the state machines: nginx's authors did it by hand in C, and Rust's compiler does it for you at zero runtime cost. That is the entire "fearless async" pitch.</div>
-  <p>One asymmetry worth naming: nginx's model is <strong>process-per-core with no shared mutable state</strong> between workers, so it has no lock-contention problem to solve. Tokio's is <strong>threads-per-core with shared state and work stealing</strong>, which is why Levels 6, 7, and 8 each had to make a deliberate sharding decision (16 hash shards, per-<code>Server</code> pools, one map behind a mutex). Ferrum pays a cost nginx does not &mdash; and buys the ability to share a route table and a connection pool across all cores without IPC.</p>
+  <p>One asymmetry worth naming: nginx's model is <strong>process-per-core with no shared mutable state</strong> between workers, so it has no lock-contention problem to solve. Tokio's is <strong>threads-per-core with shared state and work stealing</strong>, which is why middleware and performance, and 8 each had to make a deliberate sharding decision (16 hash shards, per-<code>Server</code> pools, one map behind a mutex). Ferrum pays a cost nginx does not &mdash; and buys the ability to share a route table and a connection pool across all cores without IPC.</p>
 
   <div class="grid2">
     <div class="card">
@@ -443,7 +443,7 @@ sequenceDiagram
       <span class="tag tech">Apache httpd</span>
       <h4>Pluggable MPMs, incl. thread/process-per-connection</h4>
       <p><strong>Mechanism:</strong> Multi-Processing Modules &mdash; <code>prefork</code> (process-per-connection), <code>worker</code> (threads), <code>event</code> (an epoll-style loop to escape one-thread-per-idle-keepalive).</p>
-      <p><strong>Trade-off:</strong> the <code>prefork</code>/<code>worker</code> lineage is exactly the C10K-vulnerable thread-per-connection model Level 9 opens with; the <code>event</code> MPM was the retrofit toward readiness-driven I/O.</p>
+      <p><strong>Trade-off:</strong> the <code>prefork</code>/<code>worker</code> lineage is exactly the C10K-vulnerable thread-per-connection model the OS internals part opens with; the <code>event</code> MPM was the retrofit toward readiness-driven I/O.</p>
     </div>
     <div class="card">
       <span class="tag tech">Envoy</span>
@@ -456,8 +456,8 @@ sequenceDiagram
 </section>
 
 <section id="quiz">
-  <h2>10 &middot; Quiz</h2>
-  <p class="muted">Copied verbatim from PROGRESS.md &mdash; <em>Level 9 quiz, Vessey to answer before Level 10.</em> No answers here; these are for revision.</p>
+  <h2>10 &middot; Questions</h2>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
   <ol>
     <li><div class="qa"><p class="q"><code>select()</code> and <code>epoll</code> both let one thread watch many sockets. State the complexity difference precisely, and explain why it is the reason 10,000 <em>idle</em> connections are cheap under one and ruinous under the other.</p></div></li>
     <li><div class="qa"><p class="q"><code>epoll</code> is readiness-based and <code>io_uring</code> is completion-based. Give the question each one answers, and say why the completion model needs fewer syscalls.</p></div></li>
@@ -466,11 +466,11 @@ sequenceDiagram
     <li><div class="qa"><p class="q">When a task parks at an <code>.await</code>, its local variables survive. Where do they physically live, and why does that make a 500-line <code>async fn</code> with 100 await points more expensive than ten 50-line ones?</p></div></li>
     <li><div class="qa"><p class="q">Tokio attempts the non-blocking <code>read()</code> syscall <em>before</em> involving the reactor at all. Why is that fast path important, and what would the latency profile look like without it?</p></div></li>
     <li><div class="qa"><p class="q">Only three files in this crate hold a production <code>.await</code>, and <code>balancer.rs</code> holds none despite implementing seven algorithms, a circuit breaker, and a connection pool. Explain why that is a design achievement rather than a coincidence.</p></div></li>
-    <li><div class="qa"><p class="q">Level 6 rejected the textbook <code>async fn handle(req, next) -&gt; Response</code> middleware signature. Name the two things that trait would have forced, and which later level it would have broken before it was written.</p></div></li>
+    <li><div class="qa"><p class="q">The middleware part rejected the textbook <code>async fn handle(req, next) -&gt; Response</code> middleware signature. Name the two things that trait would have forced, and which later part it would have broken before it was written.</p></div></li>
     <li><div class="qa"><p class="q">Every production function in this codebase that takes a lock is a plain <code>fn</code>. Explain why that makes "never hold a lock across <code>.await</code>" a <em>compiler-enforced</em> property rather than a convention &mdash; and why that is stronger than the comments in <code>ratelimit.rs</code>, <code>balancer.rs</code>, and <code>security.rs</code> that argue for it.</p></div></li>
     <li><div class="qa"><p class="q"><code>router.rs:53</code> runs a regex on a worker thread for every request on a <code>~regex</code> route. Explain why this is safe in Ferrum but would be a denial-of-service vector in nginx, and name the single change that would make it dangerous here.</p></div></li>
     <li><div class="qa"><p class="q"><code>tls.rs</code> performs synchronous <code>std::fs</code> I/O. Why is that not a blocking-the-executor bug, and what would have to move for it to become one?</p></div></li>
-    <li><div class="qa"><p class="q">nginx forks single-threaded workers; Tokio runs 8 threads with work stealing. Name one problem nginx's model does not have, and the corresponding capability Ferrum gets in exchange &mdash; citing a specific decision from Levels 6, 7, or 8.</p></div></li>
+    <li><div class="qa"><p class="q">nginx forks single-threaded workers; Tokio runs 8 threads with work stealing. Name one problem nginx's model does not have, and the corresponding capability Ferrum gets in exchange &mdash; citing a specific decision from middleware and performance, or 8.</p></div></li>
     <li><div class="qa"><p class="q"><code>TcpStream::connect(&amp;addr)</code> takes a <code>String</code> here. Describe what happens on each pool miss when that string is a DNS name, why it does not freeze a worker, and why "just resolve once at startup" is the wrong fix.</p></div></li>
     <li><div class="qa"><p class="q">This proxy runs 8 worker threads and nothing in the source says so. Where does that number come from, and what would you need before changing it?</p></div></li>
   </ol>
@@ -528,8 +528,8 @@ sequenceDiagram
 </div>
 
 <footer>
-  <p>Ferrum &mdash; Level 9: OS Internals &bull; Knowledge Base &bull; Built 2026-09-02</p>
-  <p class="muted">A teaching reverse proxy in Rust. Grounded in <code>rproxy/src/</code>, <code>docs/level-9-os-internals.md</code>, and PROGRESS.md. Industry comparisons are the author's own knowledge of nginx/httpd/HAProxy/Envoy, qualified where uncertain.</p>
+  <p>Ferrum &mdash; OS Internals &bull; Knowledge Base</p>
+  <p class="muted">Questions to check yourself against the sections above. No answers are given; the point is to rebuild the reasoning.</p>
 </footer>
 </body>
 </html>

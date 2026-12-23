@@ -1,16 +1,12 @@
-# Level 5 — Proxy Headers & Rewriting: Design
+# Proxy Headers & Rewriting: Design
 
-**Date:** 2026-08-07
-**Course:** [Build.md](../../../Build.md) Level 5
-**Status:** approved, ready for implementation planning
-**Mode:** "I implement, you learn" — heavy in-code teaching comments, quiz at the end
 
 ## Goal
 
 Make the proxy honest about itself. Right now a backend sees a request that
 appears to come from the proxy, on the proxy's own terms: the client's IP is
 lost, the original `Host` is whatever the client sent, and the path is
-whatever the client asked for. Level 5 adds the two halves of being a *reverse
+whatever the client asked for. The proxy headers part adds the two halves of being a *reverse
 proxy* rather than a dumb forwarder:
 
 1. **Forwarded headers** — tell the backend who really called
@@ -19,27 +15,27 @@ proxy* rather than a dumb forwarder:
    request and response headers) so the proxy's public URL space can differ
    from the backend's internal one.
 
-The eight Build.md items map onto these: header manipulation, XFF, XFH, XFP,
+The eight items in the course outline map onto these: header manipulation, XFF, XFH, XFP,
 X-Real-IP, URL rewriting, header rewriting, host rewriting.
 
-## Non-goals (owned by later levels)
+## Non-goals (owned by later parts)
 
-- **A middleware pipeline.** Level 6 owns the extensible chain. Level 5 is a
-  single fixed transform step; Level 6 will generalize it. Deliberately *not*
-  building a plugin architecture now — YAGNI, and Level 6's design should be
+- **A middleware pipeline.** the middleware part owns the extensible chain. The proxy headers part is a
+  single fixed transform step; the middleware part will generalize it. Deliberately *not*
+  building a plugin architecture now — YAGNI, and the middleware part's design should be
   free to choose its own abstraction.
 - **`Forwarded:` (RFC 7239).** The standardized single-header form. The
   `X-*` family is what backends actually read; adding both doubles the surface
   for no teaching gain. Noted as a documented gap.
-- **HTTPS / `X-Forwarded-Proto: https`.** Level 8 adds TLS termination. We
+- **HTTPS / `X-Forwarded-Proto: https`.** the security and TLS part adds TLS termination. We
   emit `http` and leave a one-line seam.
 - **Cookie/session rewriting, `Set-Cookie` domain rewriting.** Needs response
-  cookie parsing; not in Build.md's list for this level.
+  cookie parsing; not in the course outline's list for this part.
 - **Regex path rewriting with capture groups.** Prefix strip/replace covers the
   common cases (`/api/**` → backend `/`); full regex substitution is a
   documented extension point.
 - **Trusting inbound XFF selectively.** We always append (never trust-and-
-  replace), which is the safe default. Trusted-proxy allowlists are a Level 13
+  replace), which is the safe default. Trusted-proxy allowlists are a the WAF part
   (WAF/reputation) concern.
 
 ## Architecture
@@ -48,7 +44,7 @@ One new module, one new call site.
 
 ```
    request  ──►  route match  ──►  pool pick  ──►  ┌──────────────────┐
-   (L2)          (L3/L4)                            │  TRANSFORM (L5)  │
+   (routing)          (load balancing / health checks)                            │  TRANSFORM (proxy headers)  │
                                                     │  rewrite.rs      │
                                                     │  • path rewrite  │
                                                     │  • Host rewrite  │
@@ -57,7 +53,7 @@ One new module, one new call site.
                                                     │  • header set/rm │
                                                     └────────┬─────────┘
                                                              ▼
-                                              forward to backend  (L1)
+                                              forward to backend  (core networking)
                                                              │
                                               response head ◄─┘
                                                     ┌──────────────────┐
@@ -77,9 +73,9 @@ entry points:
 - `apply_response(&self, resp: &mut ResponseHead)`
 
 Both are **pure, synchronous functions over a head struct** — no sockets, no
-async, no I/O. That is deliberate: it makes the entire level unit-testable by
+async, no I/O. That is deliberate: it makes the entire part unit-testable by
 constructing a `RequestHead`, applying rules, and asserting on the result. The
-same discipline that kept `Breaker` testable in Level 4.
+same discipline that kept `Breaker` testable in the health checks part.
 
 `ForwardContext` carries what the transform needs from the connection that the
 head itself doesn't know:
@@ -90,7 +86,7 @@ pub struct ForwardContext<'a> {
     pub client_ip: IpAddr,
     /// The Host the client originally asked for, captured BEFORE any rewrite.
     pub original_host: Option<&'a str>,
-    /// "http" today; Level 8 sets "https" after TLS termination.
+    /// "http" today; the security and TLS part sets "https" after TLS termination.
     pub scheme: &'static str,
 }
 ```
@@ -110,7 +106,7 @@ Step 2 sits between them on purpose. It must run *after* hop-by-hop stripping
 (so a client can't smuggle in a `Connection`-listed header that our rewrite
 then re-adds) and *before* framing (so a misconfigured
 `set-header: Transfer-Encoding: ...` can never displace the framing headers we
-own — the parser's smuggling guarantees from Level 1 stay intact).
+own — the parser's smuggling guarantees from the core networking part stay intact).
 
 Response rewriting hooks in after `strip_hop_by_hop(&mut resp.headers)`, for
 the same reason.
@@ -184,12 +180,12 @@ is idempotent and can't accumulate duplicates across retries.
 `Content-Length`, `Transfer-Encoding`, `Connection`, `Host` (use `host=`
 instead). Attempting it is a **startup error**, not a silent ignore: a config
 that appears to set `Transfer-Encoding` but doesn't would be a trap, and one
-that actually did would reopen the Level 1 smuggling holes.
+that actually did would reopen the core networking part smuggling holes.
 
 ## Config surface (CLI)
 
 Rewrite rules attach to a route, appended to the existing route-spec grammar
-with `;`-separated options — the same shape Level 4 used for `;health=`:
+with `;`-separated options — the same shape the health checks part used for `;health=`:
 
 ```
 /api/**=api;strip=/api;host=backend.local
@@ -221,7 +217,7 @@ rule naming a protected header (see guardrail above). Note `Route` grows a
 **Backward compatibility:** every existing invocation keeps working. A route
 spec with no `;` options parses exactly as before. The one *intentional*
 behavior change is that requests now carry four extra headers to the backend —
-that is the point of the level, and `--no-forwarded` restores the old bytes
+that is the point of the part, and `--no-forwarded` restores the old bytes
 exactly.
 
 ## Data flow
@@ -305,7 +301,7 @@ path it received.
 - Confirm `host=` changes the `Host` the backend sees while
   `X-Forwarded-Host` still reports the original.
 - Confirm `remove-resp-header=Server` strips it from the client's response.
-- Confirm `--no-forwarded` produces byte-identical headers to Level 4.
+- Confirm `--no-forwarded` produces byte-identical headers to the health checks part.
 - Confirm a protected-header rule fails startup with exit 1.
 
 ## Implementation order
@@ -318,4 +314,4 @@ path it received.
    tests 15–16.
 5. Wire into `router.rs` (`Route.rules`) and `proxy.rs` (both call sites, in
    the documented order); keep all 73 tests green + test 17.
-6. Log line, live verification, PROGRESS.md, Level 5 quiz.
+6. Log line, live verification, PROGRESS.md.

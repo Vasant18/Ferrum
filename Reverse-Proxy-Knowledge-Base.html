@@ -103,11 +103,11 @@
 <header class="hero">
   <div class="eyebrow">KB Series &middot; Build Your Own X &middot; Systems Engineering in Rust</div>
   <h1>Build Your Own Reverse Proxy<br/><span style="font-size:.6em;color:var(--muted)">The Complete Course Companion &mdash; from TCP sockets to a production-grade edge server</span></h1>
-  <p class="sub">This page is the permanent reference for your 14-level "Build Your Own Reverse Proxy" course. It teaches the theory behind every subsystem &mdash; networking, routing, load balancing, TLS, OS internals, caching, WAF &mdash; and constantly compares your Rust implementation against Nginx, Envoy, HAProxy, Traefik, Caddy, and Cloudflare. Read a level here before you implement it in code.</p>
+  <p class="sub">This page is the permanent reference for your 14-part "Build Your Own Reverse Proxy" course. It teaches the theory behind every subsystem &mdash; networking, routing, load balancing, TLS, OS internals, caching, WAF &mdash; and constantly compares your Rust implementation against Nginx, Envoy, HAProxy, Traefik, Caddy, and Cloudflare. Read a part here before you implement it in code.</p>
   <div class="badges">
     <span class="badge">Audience: systems engineer in training</span>
     <span class="badge">Language: Rust + Tokio</span>
-    <span class="badge">Scope: all 14 course levels</span>
+    <span class="badge">Scope: all 14 course parts</span>
     <span class="badge">Reading time: ~90 min</span>
   </div>
 </header>
@@ -119,22 +119,22 @@
   <a href="#what-is-rp">What Is a Reverse Proxy?</a>
   <a href="#big-picture">The Big Picture: Request Lifecycle</a>
   <a href="#prod-compare">Production Systems Compared</a>
-  <a href="#course-map">Course Map (14 Levels)</a>
-  <h2>Core Levels</h2>
-  <a href="#level-1">1 &middot; Core Networking</a>
-  <a href="#level-2">2 &middot; Routing</a>
-  <a href="#level-3">3 &middot; Load Balancing</a>
-  <a href="#level-4">4 &middot; Health Checks</a>
-  <a href="#level-5">5 &middot; Proxy Headers &amp; Rewriting</a>
-  <a href="#level-6">6 &middot; Middleware</a>
-  <a href="#level-7">7 &middot; Performance</a>
-  <a href="#level-8">8 &middot; Security &amp; TLS</a>
-  <a href="#level-9">9 &middot; OS Internals</a>
-  <a href="#level-10">10 &middot; Observability</a>
-  <a href="#level-11">11 &middot; Caching</a>
-  <a href="#level-12">12 &middot; Production Features</a>
-  <a href="#level-13">13 &middot; Basic WAF</a>
-  <a href="#level-14">14 &middot; Scalability</a>
+  <a href="#course-map">Course Map (14 Parts)</a>
+  <h2>Core Parts</h2>
+  <a href="#core-networking">Core Networking</a>
+  <a href="#routing">Routing</a>
+  <a href="#load-balancing">Load Balancing</a>
+  <a href="#health-checks">Health Checks</a>
+  <a href="#proxy-headers">Proxy Headers &amp; Rewriting</a>
+  <a href="#middleware">Middleware</a>
+  <a href="#performance">Performance</a>
+  <a href="#security-tls">Security &amp; TLS</a>
+  <a href="#os-internals">OS Internals</a>
+  <a href="#observability">Observability</a>
+  <a href="#caching">Caching</a>
+  <a href="#production-features">Production Features</a>
+  <a href="#basic-waf">Basic WAF</a>
+  <a href="#scalability">Scalability</a>
   <h2>Reference</h2>
   <a href="#rust-map">Rust Concepts Map</a>
   <a href="#cheatsheet">Cheat Sheet</a>
@@ -150,13 +150,13 @@
   <h2>Executive Summary</h2>
   <p class="lead">A reverse proxy is the front door of modern internet infrastructure &mdash; and building one from scratch is the single best way to learn how the internet actually works.</p>
   <p>Every serious web deployment on Earth puts something between the public internet and the application servers: Nginx at a startup, Envoy inside a service mesh, HAProxy at a bank, Cloudflare in front of half the web, an Application Load Balancer in AWS. That "something" is a <strong>reverse proxy</strong>: a server that accepts client connections, understands the HTTP conversation, decides which backend should handle the request, forwards it, and relays the response &mdash; while adding security, load balancing, caching, and observability along the way.</p>
-  <p>This course builds that machine <strong>from first principles in Rust</strong>, layer by layer, over 14 levels:</p>
+  <p>This course builds that machine <strong>from first principles in Rust</strong>, layer by layer, over 14 parts:</p>
   <div class="grid3">
-    <div class="card"><span class="tag beg">Levels 1&ndash;2</span><h4>Speak the protocol</h4><p>Raw TCP sockets, parsing HTTP/1.1 by hand, keep-alive, chunked encoding, and a routing engine that picks a backend by host, path, and method.</p></div>
-    <div class="card"><span class="tag tech">Levels 3&ndash;7</span><h4>Be reliable &amp; fast</h4><p>Load-balancing algorithms, health checks and circuit breakers, proxy headers, an extensible middleware pipeline, connection pooling and performance tuning.</p></div>
-    <div class="card"><span class="tag adv">Levels 8&ndash;14</span><h4>Be production-grade</h4><p>TLS termination, epoll/kqueue internals, metrics and tracing, HTTP caching, graceful restarts and config reload, a basic WAF, and horizontal scaling.</p></div>
+    <div class="card"><span class="tag beg">Core networking and routing</span><h4>Speak the protocol</h4><p>Raw TCP sockets, parsing HTTP/1.1 by hand, keep-alive, chunked encoding, and a routing engine that picks a backend by host, path, and method.</p></div>
+    <div class="card"><span class="tag tech">Load balancing to performance</span><h4>Be reliable &amp; fast</h4><p>Load-balancing algorithms, health checks and circuit breakers, proxy headers, an extensible middleware pipeline, connection pooling and performance tuning.</p></div>
+    <div class="card"><span class="tag adv">Security and TLS to scalability</span><h4>Be production-grade</h4><p>TLS termination, epoll/kqueue internals, metrics and tracing, HTTP caching, graceful restarts and config reload, a basic WAF, and horizontal scaling.</p></div>
   </div>
-  <div class="callout"><strong>How to use this page:</strong> before implementing a level in the Rust project, read its section here. Each section explains the theory, where the feature sits in the request lifecycle, the trade-offs production systems make, and the mistakes almost everyone makes on the first attempt. The code itself lives in your <code>rproxy</code> crate &mdash; you write it; this page tells you <em>why</em>.</p></div>
+  <div class="callout"><strong>How to use this page:</strong> before implementing a part in the Rust project, read its section here. Each section explains the theory, where the feature sits in the request lifecycle, the trade-offs production systems make, and the mistakes almost everyone makes on the first attempt. The code itself lives in your <code>rproxy</code> crate &mdash; you write it; this page tells you <em>why</em>.</p></div>
   <div class="callout analogy"><strong>Analogy:</strong> a reverse proxy is a hotel receptionist. Guests (clients) never wander into the kitchen or the laundry room (backend servers). They talk to the front desk, which knows which department handles what, hides how many staff are working, keeps troublemakers out, remembers frequent answers ("breakfast is 7&ndash;10"), and can reroute work when the kitchen is slammed. The guest experience stays the same even as the hotel reorganizes behind the desk.</div>
 </section>
 
@@ -205,31 +205,31 @@ REVERSE PROXY (protects/represents servers)
       <tr><td><strong>Examples</strong></td><td>HAProxy in TCP mode, AWS NLB, LVS</td><td>Nginx, Envoy, Traefik, Caddy, AWS ALB, <strong>your project</strong></td></tr>
     </tbody>
   </table>
-  <p>This course builds an <strong>L7 proxy</strong> &mdash; the interesting kind &mdash; but Level 1 starts at L4 (raw TCP), because you cannot understand HTTP proxying without understanding the byte stream it rides on.</p>
+  <p>This course builds an <strong>L7 proxy</strong> &mdash; the interesting kind &mdash; but the core networking part starts at L4 (raw TCP), because you cannot understand HTTP proxying without understanding the byte stream it rides on.</p>
 </section>
 
 <section id="big-picture">
   <h2>The Big Picture: Life of a Request</h2>
-  <p class="lead">Everything you will build over 14 levels is a stage in one pipeline. Memorize this diagram &mdash; every level slots into it.</p>
+  <p class="lead">Everything you will build over 14 parts is a stage in one pipeline. Memorize this diagram &mdash; every part slots into it.</p>
   <figure>
   <pre class="mermaid">
 flowchart TD
-  C["Client (browser / curl)"] --&gt;|"TCP handshake + TLS"| A["Accept &amp; TLS terminate<br/>(Levels 1, 8)"]
-  A --&gt; P["Parse HTTP request<br/>(Level 1)"]
-  P --&gt; W["WAF / security filters<br/>(Levels 8, 13)"]
-  W --&gt; M["Middleware: auth, rate limit,<br/>logging, request ID (Level 6)"]
-  M --&gt; R["Router: host / path / method<br/>(Level 2)"]
-  R --&gt; K["Cache lookup (Level 11)"]
+  C["Client (browser / curl)"] --&gt;|"TCP handshake + TLS"| A["Accept &amp; TLS terminate<br/>(core networking, security and TLS)"]
+  A --&gt; P["Parse HTTP request<br/>(core networking)"]
+  P --&gt; W["WAF / security filters<br/>(security and TLS, the WAF)"]
+  W --&gt; M["Middleware: auth, rate limit,<br/>logging, request ID (middleware)"]
+  M --&gt; R["Router: host / path / method<br/>(routing)"]
+  R --&gt; K["Cache lookup (caching)"]
   K --&gt;|"HIT"| RESP["Build response"]
-  K --&gt;|"MISS"| LB["Load balancer picks backend<br/>(Level 3, guided by Level 4 health)"]
-  LB --&gt; POOL["Connection pool (Level 7)"]
-  POOL --&gt; HDR["Rewrite headers: X-Forwarded-For etc.<br/>(Level 5)"]
+  K --&gt;|"MISS"| LB["Load balancer picks backend<br/>(load balancing, guided by the health checks part health)"]
+  LB --&gt; POOL["Connection pool (performance)"]
+  POOL --&gt; HDR["Rewrite headers: X-Forwarded-For etc.<br/>(proxy headers)"]
   HDR --&gt; B["Backend server"]
   B --&gt; RESP
-  RESP --&gt; O["Observability: logs, metrics, traces<br/>(Level 10)"]
+  RESP --&gt; O["Observability: logs, metrics, traces<br/>(observability)"]
   O --&gt; C2["Response streamed to client"]
   </pre>
-  <figcaption>The request lifecycle through your proxy. Levels 9 (OS internals), 12 (production features), and 14 (scalability) are about the machine this pipeline runs on, not a stage in it.</figcaption>
+  <figcaption>The request lifecycle through your proxy. OS internals, production features and scalability are about the machine this pipeline runs on, not a stage in it.</figcaption>
   </figure>
   <h3>The same picture as socket-level plumbing</h3>
   <pre class="art">
@@ -263,59 +263,59 @@ flowchart TD
       <tr><td><strong>Caddy</strong> (2015)</td><td>Go</td><td>Goroutines</td><td>Simple Caddyfile; config-as-API</td><td>Automatic HTTPS &mdash; provisions Let's Encrypt certs by itself</td></tr>
       <tr><td><strong>Cloudflare edge</strong></td><td>Rust (Pingora/Oxy, replaced Nginx)</td><td>Tokio-based async, multi-threaded work stealing</td><td>Globally distributed control plane</td><td>Planet-scale CDN/WAF; proof that <strong>Rust+Tokio</strong> (your stack!) runs some of the biggest proxy fleets alive</td></tr>
       <tr><td><strong>AWS ALB</strong></td><td>(managed)</td><td>Hidden; elastic fleet</td><td>API/console; target groups</td><td>Load balancing as a cloud service &mdash; no servers to run</td></tr>
-      <tr><td><strong>Barracuda WAF</strong></td><td>(appliance)</td><td>Hidden</td><td>Admin UI/API</td><td>A reverse proxy specialized entirely for security inspection (Level 13's ancestor)</td></tr>
+      <tr><td><strong>Barracuda WAF</strong></td><td>(appliance)</td><td>Hidden</td><td>Admin UI/API</td><td>A reverse proxy specialized entirely for security inspection (the WAF part's ancestor)</td></tr>
     </tbody>
   </table>
-  <div class="callout story"><strong>Why this matters for your design:</strong> notice the split. The C-era systems (Nginx, HAProxy) use <em>process/event-loop</em> architectures with static config files. The cloud-native generation (Envoy, Traefik) prioritize <em>dynamic configuration</em> and observability over raw single-core speed. Cloudflare's Pingora shows the newest synthesis: Rust async for both safety <em>and</em> speed. Your project follows the Pingora lineage &mdash; and at each level, we'll ask "what would Nginx do? what would Envoy do?" because they often disagree, and the disagreement is the lesson.</div>
+  <div class="callout story"><strong>Why this matters for your design:</strong> notice the split. The C-era systems (Nginx, HAProxy) use <em>process/event-loop</em> architectures with static config files. The cloud-native generation (Envoy, Traefik) prioritize <em>dynamic configuration</em> and observability over raw single-core speed. Cloudflare's Pingora shows the newest synthesis: Rust async for both safety <em>and</em> speed. Your project follows the Pingora lineage &mdash; and at each part, we'll ask "what would Nginx do? what would Envoy do?" because they often disagree, and the disagreement is the lesson.</div>
 </section>
 
 <section id="course-map">
-  <h2>Course Map: 14 Levels</h2>
-  <p class="lead">Each level depends on the ones before it. This is the dependency graph of your next several weeks.</p>
+  <h2>Course Map: 14 Parts</h2>
+  <p class="lead">Each part depends on the ones before it. This is the dependency graph of your next several weeks.</p>
   <figure>
   <pre class="mermaid">
 flowchart TD
-  L1["L1 Core Networking<br/>TCP + HTTP/1.1"] --&gt; L2["L2 Routing"]
-  L1 --&gt; L5["L5 Proxy Headers"]
-  L2 --&gt; L3["L3 Load Balancing"]
-  L3 --&gt; L4["L4 Health Checks"]
-  L2 --&gt; L6["L6 Middleware"]
-  L6 --&gt; L10["L10 Observability"]
-  L6 --&gt; L13["L13 Basic WAF"]
-  L1 --&gt; L7["L7 Performance"]
-  L7 --&gt; L9["L9 OS Internals"]
-  L1 --&gt; L8["L8 Security / TLS"]
-  L2 --&gt; L11["L11 Caching"]
-  L4 --&gt; L12["L12 Production Features"]
+  L1["Core Networking<br/>TCP + HTTP/1.1"] --&gt; L2["Routing"]
+  L1 --&gt; L5["Proxy Headers"]
+  L2 --&gt; L3["Load Balancing"]
+  L3 --&gt; L4["Health Checks"]
+  L2 --&gt; L6["Middleware"]
+  L6 --&gt; L10["Observability"]
+  L6 --&gt; L13["Basic WAF"]
+  L1 --&gt; L7["Performance"]
+  L7 --&gt; L9["OS Internals"]
+  L1 --&gt; L8["Security / TLS"]
+  L2 --&gt; L11["Caching"]
+  L4 --&gt; L12["Production Features"]
   L10 --&gt; L12
-  L12 --&gt; L14["L14 Scalability"]
+  L12 --&gt; L14["Scalability"]
   </pre>
-  <figcaption>Levels 1&ndash;4 form the spine: listen &rarr; parse &rarr; route &rarr; balance &rarr; survive failures. Everything else decorates that spine.</figcaption>
+  <figcaption>Core networking to health checks form the spine: listen &rarr; parse &rarr; route &rarr; balance &rarr; survive failures. Everything else decorates that spine.</figcaption>
   </figure>
   <table>
-    <thead><tr><th>Level</th><th>You build</th><th>The question it answers</th></tr></thead>
+    <thead><tr><th>Part</th><th>You build</th><th>The question it answers</th></tr></thead>
     <tbody>
-      <tr><td><a href="#level-1">1 &middot; Core Networking</a></td><td>TCP listener, HTTP/1.1 parser, forwarding, keep-alive, chunked bodies</td><td>How do bytes become requests, and requests become forwarded traffic?</td></tr>
-      <tr><td><a href="#level-2">2 &middot; Routing</a></td><td>Host/path/method matching, prefixes, wildcards, regex, precedence</td><td>Which backend should get this request?</td></tr>
-      <tr><td><a href="#level-3">3 &middot; Load Balancing</a></td><td>Round robin, weighted, least-connections, IP hash, consistent hashing</td><td>Which <em>instance</em> of that backend?</td></tr>
-      <tr><td><a href="#level-4">4 &middot; Health Checks</a></td><td>Active/passive checks, retries, backoff, circuit breaker</td><td>What if the backend is dead or dying?</td></tr>
-      <tr><td><a href="#level-5">5 &middot; Proxy Headers</a></td><td>X-Forwarded-For/Host/Proto, URL and host rewriting</td><td>How does the backend learn the truth the proxy hides?</td></tr>
-      <tr><td><a href="#level-6">6 &middot; Middleware</a></td><td>Composable pipeline: logging, auth, rate limiting, request IDs</td><td>How do features plug in without rewriting the core?</td></tr>
-      <tr><td><a href="#level-7">7 &middot; Performance</a></td><td>Connection pooling, buffer reuse, timeouts, tuning</td><td>How does this survive 10,000 concurrent connections?</td></tr>
-      <tr><td><a href="#level-8">8 &middot; Security &amp; TLS</a></td><td>TLS termination, mTLS, size limits, slowloris defense, IP lists</td><td>How do we let strangers connect without being destroyed?</td></tr>
-      <tr><td><a href="#level-9">9 &middot; OS Internals</a></td><td>(theory) epoll, kqueue, non-blocking sockets, how Tokio maps to them</td><td>What is <em>actually happening</em> under async/await?</td></tr>
-      <tr><td><a href="#level-10">10 &middot; Observability</a></td><td>Structured logs, Prometheus metrics, tracing, timing</td><td>How do we debug it at 3 a.m.?</td></tr>
-      <tr><td><a href="#level-11">11 &middot; Caching</a></td><td>LRU response cache, TTL, Cache-Control, ETag, conditionals</td><td>Why hit the backend twice for the same answer?</td></tr>
-      <tr><td><a href="#level-12">12 &middot; Production Features</a></td><td>Graceful shutdown/restart, config files, hot reload, CLI</td><td>How do we change it without dropping requests?</td></tr>
-      <tr><td><a href="#level-13">13 &middot; Basic WAF</a></td><td>SQLi/XSS/traversal detection, IP reputation, bot heuristics</td><td>How do we recognize malicious requests?</td></tr>
-      <tr><td><a href="#level-14">14 &middot; Scalability</a></td><td>(theory) clusters, HA, leader election, anycast, CDN integration</td><td>What happens when one proxy machine isn't enough?</td></tr>
+      <tr><td><a href="#core-networking">Core Networking</a></td><td>TCP listener, HTTP/1.1 parser, forwarding, keep-alive, chunked bodies</td><td>How do bytes become requests, and requests become forwarded traffic?</td></tr>
+      <tr><td><a href="#routing">Routing</a></td><td>Host/path/method matching, prefixes, wildcards, regex, precedence</td><td>Which backend should get this request?</td></tr>
+      <tr><td><a href="#load-balancing">Load Balancing</a></td><td>Round robin, weighted, least-connections, IP hash, consistent hashing</td><td>Which <em>instance</em> of that backend?</td></tr>
+      <tr><td><a href="#health-checks">Health Checks</a></td><td>Active/passive checks, retries, backoff, circuit breaker</td><td>What if the backend is dead or dying?</td></tr>
+      <tr><td><a href="#proxy-headers">Proxy Headers</a></td><td>X-Forwarded-For/Host/Proto, URL and host rewriting</td><td>How does the backend learn the truth the proxy hides?</td></tr>
+      <tr><td><a href="#middleware">Middleware</a></td><td>Composable pipeline: logging, auth, rate limiting, request IDs</td><td>How do features plug in without rewriting the core?</td></tr>
+      <tr><td><a href="#performance">Performance</a></td><td>Connection pooling, buffer reuse, timeouts, tuning</td><td>How does this survive 10,000 concurrent connections?</td></tr>
+      <tr><td><a href="#security-tls">Security &amp; TLS</a></td><td>TLS termination, mTLS, size limits, slowloris defense, IP lists</td><td>How do we let strangers connect without being destroyed?</td></tr>
+      <tr><td><a href="#os-internals">OS Internals</a></td><td>(theory) epoll, kqueue, non-blocking sockets, how Tokio maps to them</td><td>What is <em>actually happening</em> under async/await?</td></tr>
+      <tr><td><a href="#observability">Observability</a></td><td>Structured logs, Prometheus metrics, tracing, timing</td><td>How do we debug it at 3 a.m.?</td></tr>
+      <tr><td><a href="#caching">Caching</a></td><td>LRU response cache, TTL, Cache-Control, ETag, conditionals</td><td>Why hit the backend twice for the same answer?</td></tr>
+      <tr><td><a href="#production-features">Production Features</a></td><td>Graceful shutdown/restart, config files, hot reload, CLI</td><td>How do we change it without dropping requests?</td></tr>
+      <tr><td><a href="#basic-waf">Basic WAF</a></td><td>SQLi/XSS/traversal detection, IP reputation, bot heuristics</td><td>How do we recognize malicious requests?</td></tr>
+      <tr><td><a href="#scalability">Scalability</a></td><td>(theory) clusters, HA, leader election, anycast, CDN integration</td><td>What happens when one proxy machine isn't enough?</td></tr>
     </tbody>
   </table>
 </section>
 
-<section id="level-1">
-  <h2>Level 1 &middot; Core Networking</h2>
-  <p class="lead">Before a proxy can be clever, it must speak. This level builds the mouth and ears: TCP connections and the HTTP/1.1 protocol, parsed by hand.</p>
+<section id="core-networking">
+  <h2>Core Networking</h2>
+  <p class="lead">Before a proxy can be clever, it must speak. This part builds the mouth and ears: TCP connections and the HTTP/1.1 protocol, parsed by hand.</p>
 
   <article class="concept">
     <h3>TCP: the reliable byte pipe</h3>
@@ -335,7 +335,7 @@ flowchart TD
    |                                      |   --&gt; connection waits in backlog
    |                                      |       until your accept() call
     </pre>
-    <div class="callout warn"><strong>Watch out:</strong> the handshake happens in the kernel <em>before</em> your code runs. If your accept loop is slow, connections pile up in the backlog queue; when it overflows, clients get connection refused or silent SYN drops. This is why production proxies obsess over accept-loop latency &mdash; and it's your first performance lever in Level 7.</div>
+    <div class="callout warn"><strong>Watch out:</strong> the handshake happens in the kernel <em>before</em> your code runs. If your accept loop is slow, connections pile up in the backlog queue; when it overflows, clients get connection refused or silent SYN drops. This is why production proxies obsess over accept-loop latency &mdash; and it's your first performance lever in the performance part.</div>
   </article>
 
   <article class="concept">
@@ -357,17 +357,17 @@ Content-Length: 0\r\n
         <tr><td>Connection close</td><td>Body ends when the peer closes</td><td>Legacy HTTP/1.0 style; only valid for <em>responses</em>.</td></tr>
       </tbody>
     </table>
-    <div class="callout analogy"><strong>Analogy:</strong> TCP hands you a ticker tape of letters with no spaces. HTTP framing is the grammar that lets you cut the tape into sentences: "read until blank line, then check the length label to know how much more to cut." Get the cut wrong by one character and every following sentence is garbage &mdash; this failure mode is called <em>desync</em>, and it's the root of request-smuggling attacks (Level 13 territory).</div>
+    <div class="callout analogy"><strong>Analogy:</strong> TCP hands you a ticker tape of letters with no spaces. HTTP framing is the grammar that lets you cut the tape into sentences: "read until blank line, then check the length label to know how much more to cut." Get the cut wrong by one character and every following sentence is garbage &mdash; this failure mode is called <em>desync</em>, and it's the root of request-smuggling attacks (the WAF territory).</div>
     <h4>Keep-alive and persistent connections</h4>
-    <p>In HTTP/1.0, each request required a fresh TCP connection: handshake, request, response, teardown &mdash; three round trips of overhead for one exchange. HTTP/1.1 made connections <strong>persistent by default</strong>: after a response, both sides keep the socket open and the next request flows immediately. <code>Connection: close</code> opts out. For a proxy this doubles in complexity: keep-alive is negotiated <em>independently</em> on the client side and the backend side &mdash; a closing client must not force you to discard a perfectly reusable backend connection (that's connection pooling, Level 7).</p>
+    <p>In HTTP/1.0, each request required a fresh TCP connection: handshake, request, response, teardown &mdash; three round trips of overhead for one exchange. HTTP/1.1 made connections <strong>persistent by default</strong>: after a response, both sides keep the socket open and the next request flows immediately. <code>Connection: close</code> opts out. For a proxy this doubles in complexity: keep-alive is negotiated <em>independently</em> on the client side and the backend side &mdash; a closing client must not force you to discard a perfectly reusable backend connection (that's connection pooling, performance).</p>
     <h4>Streaming, not buffering</h4>
     <p>A naive proxy reads the whole request into memory, then writes it out. A 2 GB file upload = 2 GB of your RAM per client. Real proxies <strong>stream</strong>: read a chunk from one socket, write it to the other, reuse the buffer. Memory per connection stays constant (typically 8&ndash;64 KB) regardless of body size. You'll build this with two copy loops running concurrently &mdash; one per direction.</p>
   </article>
 
   <article class="concept">
-    <h3>Rust concepts this level introduces</h3>
+    <h3>Rust concepts this part introduces</h3>
     <div class="grid2">
-      <div class="card"><span class="tag tech">Async</span><h4>Tokio tasks &amp; <code>async/await</code></h4><p>One lightweight task per connection instead of one OS thread per connection. <code>tokio::spawn</code> is your "handle this client concurrently" verb. Deep dive on <em>how</em> in Level 9.</p></div>
+      <div class="card"><span class="tag tech">Async</span><h4>Tokio tasks &amp; <code>async/await</code></h4><p>One lightweight task per connection instead of one OS thread per connection. <code>tokio::spawn</code> is your "handle this client concurrently" verb. Deep dive on <em>how</em> in the OS internals part.</p></div>
       <div class="card"><span class="tag tech">Ownership</span><h4>Moving sockets into tasks</h4><p><code>accept()</code> gives you a <code>TcpStream</code>; you <em>move</em> it into the spawned task. Ownership makes "who is responsible for closing this socket?" a compile-time answer.</p></div>
       <div class="card"><span class="tag tech">Errors</span><h4><code>Result</code> everywhere</h4><p>Every read/write can fail (client vanished, reset, timeout). Rust forces you to acknowledge each one &mdash; the <code>?</code> operator keeps it readable.</p></div>
       <div class="card"><span class="tag tech">Buffers</span><h4><code>&amp;[u8]</code> vs <code>String</code></h4><p>HTTP is bytes that are <em>mostly</em> ASCII. Parse from byte slices; convert to <code>&amp;str</code> only what you've validated. Bodies may be arbitrary binary &mdash; never assume UTF-8.</p></div>
@@ -376,15 +376,15 @@ Content-Length: 0\r\n
 
   <h3>Production notes</h3>
   <ul>
-    <li><strong>Nginx</strong> does not use one task per connection &mdash; one worker process per core runs an event loop over thousands of connections (Level 9 explains why both designs land in the same syscalls).</li>
+    <li><strong>Nginx</strong> does not use one task per connection &mdash; one worker process per core runs an event loop over thousands of connections (OS internals explains why both designs land in the same syscalls).</li>
     <li><strong>Real parsers are incremental:</strong> production parsers (like <code>httparse</code>, used under Hyper) handle "headers split across two TCP reads" without re-scanning from the start. Your first parser can re-scan; know that it's O(n&sup2;) in the worst case.</li>
     <li><strong>Robustness principle, revised:</strong> old wisdom said "be liberal in what you accept." Modern proxies are <em>strict</em> &mdash; lenient parsing differences between proxy and backend are exactly what request smuggling exploits.</li>
   </ul>
   <div class="callout danger"><strong>Common mistakes:</strong> (1) assuming one <code>read()</code> returns one complete request &mdash; TCP guarantees no such thing; a request may arrive in 1 byte or 1000 requests may arrive in one read. (2) Forgetting <code>\r\n</code> is two bytes. (3) Writing a response without <code>Content-Length</code> and wondering why curl hangs waiting for more. (4) Buffering entire bodies in RAM.</div>
 </section>
 
-<section id="level-2">
-  <h2>Level 2 &middot; Routing</h2>
+<section id="routing">
+  <h2>Routing</h2>
   <p class="lead">Routing answers one question per request: <em>given this method, host, and path &mdash; which backend group handles it?</em></p>
   <article class="concept">
     <h3>The routing decision</h3>
@@ -413,13 +413,13 @@ method = POST, path matches ^/upload/.*$     &rarr; upload-servers</code></pre>
         <tr><td>Compiled regex set</td><td>O(path length) amortized</td><td>Nginx regex locations, Envoy safe-regex</td><td>Compile once at config load, never per request</td></tr>
       </tbody>
     </table>
-    <p>The production pattern is a hybrid: hash for exact, radix trie for prefixes, ordered regex list as fallback. Route tables are built <strong>once at config load</strong> into an immutable structure that request tasks read lock-free (in Rust: <code>Arc&lt;RouteTable&gt;</code>, swapped atomically on reload &mdash; foreshadowing Level 12's hot reload).</p>
+    <p>The production pattern is a hybrid: hash for exact, radix trie for prefixes, ordered regex list as fallback. Route tables are built <strong>once at config load</strong> into an immutable structure that request tasks read lock-free (in Rust: <code>Arc&lt;RouteTable&gt;</code>, swapped atomically on reload &mdash; foreshadowing the production features part's hot reload).</p>
   </article>
-  <div class="callout warn"><strong>Common mistakes:</strong> (1) matching on the raw path without normalizing &mdash; <code>/api/../admin</code> must be canonicalized <em>before</em> route matching or attackers route around your rules (this reappears in Level 13 as path-traversal detection). (2) Recompiling regexes per request. (3) Undefined behavior when two routes tie &mdash; precedence must be explicit and documented.</div>
+  <div class="callout warn"><strong>Common mistakes:</strong> (1) matching on the raw path without normalizing &mdash; <code>/api/../admin</code> must be canonicalized <em>before</em> route matching or attackers route around your rules (this reappears in the WAF part as path-traversal detection). (2) Recompiling regexes per request. (3) Undefined behavior when two routes tie &mdash; precedence must be explicit and documented.</div>
 </section>
 
-<section id="level-3">
-  <h2>Level 3 &middot; Load Balancing</h2>
+<section id="load-balancing">
+  <h2>Load Balancing</h2>
   <p class="lead">Routing chose a backend <em>group</em>; load balancing picks the <em>instance</em>. The goal: spread work so no server drowns while others idle.</p>
   <article class="concept">
     <h3>The algorithm menu</h3>
@@ -463,11 +463,11 @@ method = POST, path matches ^/upload/.*$     &rarr; upload-servers</code></pre>
     <p><strong>Affinity ("sticky sessions")</strong> means one client keeps hitting one server &mdash; needed when servers hold local state (in-memory sessions, WebSocket rooms). Options: IP hash (crude), consistent hash on a cookie (better), or a proxy-issued affinity cookie (what ALB does). The modern stance: <em>make backends stateless and stop needing affinity</em> &mdash; but proxies must support it because the world is not modern.</p>
     <p><strong>Rust concept unlocked here:</strong> the balancer is the first <em>shared mutable state</em> across your connection tasks (RR counter, connection counts). You'll meet <code>Arc&lt;AtomicUsize&gt;</code> (RR), <code>Arc&lt;RwLock&lt;Vec&lt;Backend&gt;&gt;&gt;</code> (server lists that health checks mutate), and learn why a <code>Mutex</code> around the whole pool would serialize your beautiful concurrent proxy into a queue.</p>
   </article>
-  <div class="callout warn"><strong>Failure scenarios to design for:</strong> all algorithms assume "up" servers &mdash; without Level 4's health checks, RR happily sends every Nth request into a dead machine. Least-connections has a morbid failure mode: a <em>fast-failing</em> server finishes "requests" instantly, always has zero connections, and therefore attracts <em>all</em> traffic (the "black hole" effect). Health checking isn't optional.</div>
+  <div class="callout warn"><strong>Failure scenarios to design for:</strong> all algorithms assume "up" servers &mdash; without the health checks part's health checks, RR happily sends every Nth request into a dead machine. Least-connections has a morbid failure mode: a <em>fast-failing</em> server finishes "requests" instantly, always has zero connections, and therefore attracts <em>all</em> traffic (the "black hole" effect). Health checking isn't optional.</div>
 </section>
 
-<section id="level-4">
-  <h2>Level 4 &middot; Health Checks &amp; Circuit Breakers</h2>
+<section id="health-checks">
+  <h2>Health Checks &amp; Circuit Breakers</h2>
   <p class="lead">Servers fail constantly &mdash; deploys, OOM kills, network partitions. A proxy that keeps sending traffic to a corpse turns one server's failure into every user's outage.</p>
   <article class="concept">
     <h3>Two ways to learn a backend is sick</h3>
@@ -475,7 +475,7 @@ method = POST, path matches ^/upload/.*$     &rarr; upload-servers</code></pre>
       <div class="card"><span class="tag tech">Active</span><h4>Active health checks</h4><p><strong>The proxy probes on a timer:</strong> every N seconds, send <code>GET /health</code> to each backend; expect 200 within a timeout. Fail K consecutive probes &rarr; mark <em>down</em>; pass M probes &rarr; mark <em>up</em> again.</p><p><strong>Pro:</strong> detects failure even with zero traffic. <strong>Con:</strong> probe traffic scales with fleet size; a passing <code>/health</code> doesn't prove real requests work.</p></div>
       <div class="card"><span class="tag tech">Passive</span><h4>Passive (outlier detection)</h4><p><strong>Watch real traffic:</strong> count errors and timeouts per backend; too many in a window &rarr; eject it temporarily. Envoy calls this <em>outlier detection</em>.</p><p><strong>Pro:</strong> free, and measures what actually matters. <strong>Con:</strong> real users are your canaries; needs traffic to detect anything.</p></div>
     </div>
-    <p>Production systems run <strong>both</strong>: active checks as the baseline heartbeat, passive ejection to catch what probes miss. The counters that health checks flip are the same <code>Arc&lt;RwLock&lt;...&gt;&gt;</code> backend list your Level 3 balancer reads &mdash; your first real writer-vs-many-readers concurrency problem.</p>
+    <p>Production systems run <strong>both</strong>: active checks as the baseline heartbeat, passive ejection to catch what probes miss. The counters that health checks flip are the same <code>Arc&lt;RwLock&lt;...&gt;&gt;</code> backend list your the load balancing part balancer reads &mdash; your first real writer-vs-many-readers concurrency problem.</p>
   </article>
   <article class="concept">
     <h3>Retries, backoff, and the retry storm</h3>
@@ -509,8 +509,8 @@ stateDiagram-v2
   <div class="callout warn"><strong>Common mistakes:</strong> (1) health-check flapping &mdash; use different thresholds for down (fail 3) vs up (pass 2), never 1/1. (2) Marking the <em>last</em> backend down and having nothing to serve &mdash; decide the policy: serve errors, or "fail open" and try a down server as last resort (Nginx does the latter). (3) Retrying non-idempotent requests. (4) All proxies probing all backends at the same instant &mdash; stagger probe start times.</div>
 </section>
 
-<section id="level-5">
-  <h2>Level 5 &middot; Proxy Headers &amp; Rewriting</h2>
+<section id="proxy-headers">
+  <h2>Proxy Headers &amp; Rewriting</h2>
   <p class="lead">Terminating connections has a side effect: the backend no longer sees the client &mdash; it sees <em>you</em>. Proxy headers are how you tell the backend the truth it can no longer observe.</p>
   <article class="concept">
     <h3>The identity problem</h3>
@@ -539,8 +539,8 @@ stateDiagram-v2
   </article>
 </section>
 
-<section id="level-6">
-  <h2>Level 6 &middot; Middleware</h2>
+<section id="middleware">
+  <h2>Middleware</h2>
   <p class="lead">Auth, logging, rate limiting, compression&hellip; none of these belong in your core forwarding loop. Middleware is the architecture that lets features stack like Lego instead of tangling like spaghetti.</p>
   <article class="concept">
     <h3>The onion model</h3>
@@ -555,23 +555,23 @@ stateDiagram-v2
     <div class="callout analogy"><strong>Analogy:</strong> airport security layers. Ticket check &rarr; passport control &rarr; baggage scan &rarr; gate. Each station can reject you (short-circuit), stamp you (annotate), or wave you through. The airline (backend) only ever meets passengers who passed every station &mdash; and the stations don't know about each other, which is exactly the point.</div>
   </article>
   <article class="concept">
-    <h3>Designing the trait (the Rust heart of this level)</h3>
-    <p>This level is where Rust's type system earns its keep. The design space, roughly the same one Tower (the ecosystem's service abstraction) navigates:</p>
+    <h3>Designing the trait (the Rust heart of this part)</h3>
+    <p>This part is where Rust's type system earns its keep. The design space, roughly the same one Tower (the ecosystem's service abstraction) navigates:</p>
     <ul>
       <li><strong>A <code>Middleware</code> trait</strong> with an async <code>handle(request, next) &rarr; Response</code> where <code>next</code> invokes the rest of the chain &mdash; the onion made explicit.</li>
       <li><strong>Dynamic dispatch</strong> (<code>Vec&lt;Box&lt;dyn Middleware&gt;&gt;</code>): config-driven ordering, one vtable hop per layer. This is your v1 &mdash; flexible and fast enough.</li>
       <li><strong>Static composition</strong> (nested generics, how Tower's <code>ServiceBuilder</code> works): zero-cost, monomorphized&hellip; and the compile errors are legendary. Understand it; don't start there.</li>
-      <li><strong>Async traits</strong>: async fns in traits need care (they desugar to returning futures; trait objects need boxing &mdash; <code>async-trait</code> crate or manual <code>Pin&lt;Box&lt;dyn Future&gt;&gt;</code>). This level teaches <em>why</em> that boxing exists.</li>
+      <li><strong>Async traits</strong>: async fns in traits need care (they desugar to returning futures; trait objects need boxing &mdash; <code>async-trait</code> crate or manual <code>Pin&lt;Box&lt;dyn Future&gt;&gt;</code>). This part teaches <em>why</em> that boxing exists.</li>
     </ul>
     <h4>Rate limiting: the flagship middleware</h4>
-    <p>The industry algorithm is <strong>token bucket</strong>: a bucket holds up to <code>burst</code> tokens, refilled at <code>rate</code> tokens/sec; each request takes one token or gets 429. It allows short bursts while capping the sustained rate &mdash; unlike a fixed 10-per-second window, which allows 20 back-to-back at a window boundary (the classic fixed-window flaw). Per-client buckets live in a concurrent map keyed by client IP (from Level 5's <em>trusted</em> XFF logic &mdash; the levels interlock).</p>
+    <p>The industry algorithm is <strong>token bucket</strong>: a bucket holds up to <code>burst</code> tokens, refilled at <code>rate</code> tokens/sec; each request takes one token or gets 429. It allows short bursts while capping the sustained rate &mdash; unlike a fixed 10-per-second window, which allows 20 back-to-back at a window boundary (the classic fixed-window flaw). Per-client buckets live in a concurrent map keyed by client IP (from the proxy headers part's <em>trusted</em> XFF logic &mdash; the parts interlock).</p>
   </article>
   <div class="callout"><strong>Production comparison:</strong> Nginx has fixed <em>phases</em> (rewrite &rarr; access &rarr; content &rarr; log) that modules hook into; Envoy has an explicit ordered <em>filter chain</em>, closest to what you're building; Traefik/Caddy do config-composed middleware chains like your <code>Vec&lt;Box&lt;dyn&gt;&gt;</code>. Every mature proxy converged on the same idea: an ordered pipeline of composable interceptors around a forwarding core.</div>
 </section>
 
-<section id="level-7">
-  <h2>Level 7 &middot; Performance</h2>
-  <p class="lead">Correct is table stakes. This level is about the difference between "works with 10 curls" and "works with 10,000 concurrent connections without falling over."</p>
+<section id="performance">
+  <h2>Performance</h2>
+  <p class="lead">Correct is table stakes. This part is about the difference between "works with 10 curls" and "works with 10,000 concurrent connections without falling over."</p>
   <article class="concept">
     <h3>Connection pooling: the biggest single win</h3>
     <p>Without pooling, every proxied request pays a fresh TCP handshake to the backend (+TLS handshake if the backend leg is encrypted &mdash; far worse). With pooling, finished backend connections go into a per-backend idle pool and the next request reuses one:</p>
@@ -589,7 +589,7 @@ stateDiagram-v2
     <table>
       <thead><tr><th>Timeout</th><th>Protects against</th><th>Typical value</th></tr></thead>
       <tbody>
-        <tr><td>Client header read</td><td>Slowloris: clients trickling a byte a minute to hold sockets open (also Level 8)</td><td>5&ndash;30 s</td></tr>
+        <tr><td>Client header read</td><td>Slowloris: clients trickling a byte a minute to hold sockets open (also security and TLS)</td><td>5&ndash;30 s</td></tr>
         <tr><td>Backend connect</td><td>Dead/blackholed backends eating 2-minute kernel TCP timeouts</td><td>1&ndash;5 s</td></tr>
         <tr><td>Backend response (first byte / total)</td><td>Hung application code</td><td>seconds&ndash;minutes, route-specific</td></tr>
         <tr><td>Client/backend idle (keep-alive)</td><td>Idle sockets accumulating forever</td><td>15&ndash;120 s</td></tr>
@@ -601,18 +601,18 @@ stateDiagram-v2
     <h3>Memory: buffers, allocation, and copies</h3>
     <ul>
       <li><strong>Buffer reuse:</strong> allocating fresh 8 KB read buffers per request hammers the allocator. Reuse per-connection buffers across keep-alive requests; the <code>bytes</code> crate's <code>Bytes</code>/<code>BytesMut</code> give cheap reference-counted slicing of one buffer (zero-copy views of header values into the read buffer).</li>
-      <li><strong>Streaming copy loops</strong> (from Level 1) keep per-connection memory flat. Your memory budget is roughly <code>connections &times; (2 buffers + task stack)</code> &mdash; at 10k connections with 2&times;16 KB buffers, ~320 MB of buffers alone. Buffer size is a real dial.</li>
+      <li><strong>Streaming copy loops</strong> (from core networking) keep per-connection memory flat. Your memory budget is roughly <code>connections &times; (2 buffers + task stack)</code> &mdash; at 10k connections with 2&times;16 KB buffers, ~320 MB of buffers alone. Buffer size is a real dial.</li>
       <li><strong>True zero-copy:</strong> kernels can splice socket-to-socket without data touching userspace (<code>splice()</code>/<code>sendfile()</code>). L7 proxies mostly <em>can't</em> use it for headers (they must inspect), but can for large streamed bodies after the headers are parsed. Know it exists; measure before reaching for it.</li>
       <li><strong>Lock contention:</strong> shared state (pool mutexes, metrics counters) becomes the bottleneck as cores multiply. Weapons: shard the state (per-core pools), atomics over mutexes for counters, <code>RwLock</code> for read-mostly config, never hold a lock across an <code>.await</code> (deadlock-adjacent and stalls the executor).</li>
     </ul>
-    <div class="callout"><strong>Throughput vs latency &mdash; they fight:</strong> batching, bigger buffers, and Nagle's algorithm raise throughput but add latency; <code>TCP_NODELAY</code> (which proxies enable) and small buffers cut latency but cost syscalls. Nginx is event-driven precisely because at 10k connections, thread-per-connection dies on memory and context-switch overhead &mdash; the C10K problem. Tokio gives you the same event-driven substrate with task-shaped ergonomics; Level 9 shows the machinery.</div>
+    <div class="callout"><strong>Throughput vs latency &mdash; they fight:</strong> batching, bigger buffers, and Nagle's algorithm raise throughput but add latency; <code>TCP_NODELAY</code> (which proxies enable) and small buffers cut latency but cost syscalls. Nginx is event-driven precisely because at 10k connections, thread-per-connection dies on memory and context-switch overhead &mdash; the C10K problem. Tokio gives you the same event-driven substrate with task-shaped ergonomics; the OS internals part shows the machinery.</div>
   </article>
   <div class="callout warn"><strong>Measure, don't guess:</strong> benchmark with <code>wrk</code> or <code>oha</code> before and after every optimization. The profile will surprise you &mdash; it's usually syscall count or allocator pressure, not the code you thought. <code>cargo flamegraph</code> is your friend. Also: raise the file-descriptor limit (<code>ulimit -n</code>) before any 10k-connection test, or you'll benchmark your OS's error path.</div>
 </section>
 
-<section id="level-8">
-  <h2>Level 8 &middot; Security &amp; TLS</h2>
-  <p class="lead">The proxy is the one machine you deliberately expose to every stranger on the internet. This level makes that survivable: encrypted transport and armored defaults.</p>
+<section id="security-tls">
+  <h2>Security &amp; TLS</h2>
+  <p class="lead">The proxy is the one machine you deliberately expose to every stranger on the internet. This part makes that survivable: encrypted transport and armored defaults.</p>
   <article class="concept">
     <h3>TLS termination</h3>
     <p><strong>Termination</strong> means the proxy holds the certificates and private keys, performs the TLS handshake with clients, and decrypts traffic &mdash; backends receive plaintext HTTP (or re-encrypted traffic, below). Why terminate at the proxy? One place to manage certs and rotate keys, hardware/CPU concentrated where it's needed, and the proxy <em>must</em> decrypt anyway to route by path or inspect for the WAF.</p>
@@ -626,7 +626,7 @@ stateDiagram-v2
               passthrough: proxy routes by SNI only, never decrypts (L4 mode)
     </pre>
     <p>The handshake itself (TLS 1.3, one round trip): client sends supported ciphers + <strong>SNI</strong> (Server Name Indication &mdash; the hostname, in cleartext, which is how one proxy IP serves certs for many domains); server replies with its certificate and key-exchange material; both derive symmetric session keys via ECDHE. The asymmetric crypto happens once per handshake; the bulk traffic uses cheap symmetric AES-GCM/ChaCha20. <strong>Session resumption</strong> lets returning clients skip most of it &mdash; a big deal at scale.</p>
-    <p><strong>In Rust:</strong> <code>rustls</code> (a memory-safe TLS stack, no OpenSSL C code) + <code>tokio-rustls</code>, which wraps your <code>TcpStream</code> into a <code>TlsStream</code>. Beautifully, everything you built in Levels 1&ndash;7 works unchanged on top &mdash; both implement <code>AsyncRead + AsyncWrite</code>, so your proxy core becomes generic over the stream type. This is trait-based design paying off.</p>
+    <p><strong>In Rust:</strong> <code>rustls</code> (a memory-safe TLS stack, no OpenSSL C code) + <code>tokio-rustls</code>, which wraps your <code>TcpStream</code> into a <code>TlsStream</code>. Beautifully, everything you built in core networking to performance works unchanged on top &mdash; both implement <code>AsyncRead + AsyncWrite</code>, so your proxy core becomes generic over the stream type. This is trait-based design paying off.</p>
     <h4>Mutual TLS (mTLS)</h4>
     <p>Normal TLS authenticates the <em>server</em> to the client. mTLS adds the reverse: the client must present a certificate the proxy validates against a trusted CA. Humans-with-browsers rarely use it; service-to-service traffic (Envoy sidecars in a mesh, internal APIs, partner integrations) uses it heavily &mdash; it's authentication without passwords or tokens, at the transport layer.</p>
   </article>
@@ -635,16 +635,16 @@ stateDiagram-v2
     <div class="grid2">
       <div class="card"><span class="tag adv">Attack</span><h4>Slowloris</h4><p>Hundreds of connections each sending one header byte per minute &mdash; never finishing, never idle, holding your sockets forever. <strong>Defense:</strong> header-read deadline (whole request line + headers within N seconds), cap on connections per source IP, and a global connection ceiling with LRU eviction of the stalest.</p></div>
       <div class="card"><span class="tag adv">Attack</span><h4>Resource exhaustion</h4><p>A 10 GB request body, a 1 MB header line, 10,000 headers. <strong>Defense:</strong> hard limits on request-line length (~8 KB), header count and total size (~16&ndash;64 KB), and body size (per-route: an upload route allows more than an API route). Reject with 431/413, don't buffer then decide.</p></div>
-      <div class="card"><span class="tag tech">Control</span><h4>IP allow/deny lists</h4><p>Deny lists block known-bad sources (fed by Level 13's reputation logic); allow lists gate admin paths to office/VPN ranges. Implementation detail that matters: match against CIDR ranges, not exact IPs, and check the <em>socket</em> peer address, never client-supplied headers.</p></div>
+      <div class="card"><span class="tag tech">Control</span><h4>IP allow/deny lists</h4><p>Deny lists block known-bad sources (fed by the WAF part's reputation logic); allow lists gate admin paths to office/VPN ranges. Implementation detail that matters: match against CIDR ranges, not exact IPs, and check the <em>socket</em> peer address, never client-supplied headers.</p></div>
       <div class="card"><span class="tag tech">Posture</span><h4>Secure defaults</h4><p>TLS 1.2 minimum (1.3 preferred), strong cipher allowlist, timeouts on by default, size limits on by default, server-version header suppressed. The theme: the config a lazy user gets must be the safe one &mdash; Caddy won mindshare largely on this principle (HTTPS automatic, defaults hardened).</p></div>
     </div>
   </article>
-  <div class="callout danger"><strong>Common mistakes:</strong> (1) reading the whole body <em>then</em> checking the size limit &mdash; the damage is done; enforce while streaming. (2) Private keys readable by the world (<code>chmod 600</code>, and never in git). (3) Forgetting that limits apply to <em>responses</em> too when backends are semi-trusted. (4) Building your own crypto or hand-rolling cert parsing &mdash; use rustls; this is the one level where "from scratch" stops at the library boundary, deliberately.</div>
+  <div class="callout danger"><strong>Common mistakes:</strong> (1) reading the whole body <em>then</em> checking the size limit &mdash; the damage is done; enforce while streaming. (2) Private keys readable by the world (<code>chmod 600</code>, and never in git). (3) Forgetting that limits apply to <em>responses</em> too when backends are semi-trusted. (4) Building your own crypto or hand-rolling cert parsing &mdash; use rustls; this is the one part where "from scratch" stops at the library boundary, deliberately.</div>
 </section>
 
-<section id="level-9">
-  <h2>Level 9 &middot; OS Internals: What Async Actually Is</h2>
-  <p class="lead">You've written <code>stream.read(&amp;mut buf).await</code> a hundred times by now. This level opens the floor and shows the machinery: non-blocking sockets, epoll/kqueue, and the Tokio runtime as a well-organized event loop.</p>
+<section id="os-internals">
+  <h2>OS Internals: What Async Actually Is</h2>
+  <p class="lead">You've written <code>stream.read(&amp;mut buf).await</code> a hundred times by now. This part opens the floor and shows the machinery: non-blocking sockets, epoll/kqueue, and the Tokio runtime as a well-organized event loop.</p>
   <article class="concept">
     <h3>The problem: read() blocks</h3>
     <p>A normal <code>read()</code> on a socket with no data <strong>parks the calling thread</strong> until bytes arrive. Thread-per-connection at 10k connections means 10k threads: gigabytes of stacks, and the scheduler melts (the C10K problem, historically). The fix is to change the question:</p>
@@ -691,8 +691,8 @@ stateDiagram-v2
   <p><strong>Nginx, revisited:</strong> now you can read its design fluently. One master process (config, signals) forks N single-threaded workers; each worker runs epoll_wait in a loop, with all connection state in explicit C structs instead of compiler-generated state machines. <code>SO_REUSEPORT</code> lets all workers accept on the same port with kernel-level load spreading. Tokio and Nginx are the same architecture &mdash; epoll event loop &mdash; wearing different clothes: Nginx hand-writes the state machines; Rust's compiler writes them for you at zero runtime cost. That's the entire "fearless async" pitch in one sentence.</p>
 </section>
 
-<section id="level-10">
-  <h2>Level 10 &middot; Observability</h2>
+<section id="observability">
+  <h2>Observability</h2>
   <p class="lead">At 3 a.m., "the site is slow" is the ticket. Observability is the difference between knowing <em>which backend, which route, which percentile</em> in 30 seconds &mdash; and restarting things at random.</p>
   <article class="concept">
     <h3>The three pillars, proxy edition</h3>
@@ -707,17 +707,17 @@ stateDiagram-v2
   <article class="concept">
     <h3>Implementation notes for your proxy</h3>
     <ul>
-      <li><strong>Request ID first:</strong> generate a UUID (or accept a trusted inbound one) in the earliest middleware, attach it to every log line for that request, forward it as <code>X-Request-ID</code>, return it in the response. When a user reports an error, this one string finds every relevant log line across every system. Highest value-to-effort ratio in the level.</li>
+      <li><strong>Request ID first:</strong> generate a UUID (or accept a trusted inbound one) in the earliest middleware, attach it to every log line for that request, forward it as <code>X-Request-ID</code>, return it in the response. When a user reports an error, this one string finds every relevant log line across every system. Highest value-to-effort ratio in the part.</li>
       <li><strong>The <code>tracing</code> crate</strong> is Rust's standard: spans (enter/exit with timing) + events (points in time), with structured fields; subscribers format to JSON. It's designed for async &mdash; spans follow tasks across await points, which naive thread-local logging gets wrong.</li>
-      <li><strong>Metrics are shared state done cheap:</strong> atomics (<code>AtomicU64</code> counters) and pre-allocated histogram buckets &mdash; never a mutex on the hot path, never an allocation per request. Your Level 7 instincts apply to your own instrumentation.</li>
+      <li><strong>Metrics are shared state done cheap:</strong> atomics (<code>AtomicU64</code> counters) and pre-allocated histogram buckets &mdash; never a mutex on the hot path, never an allocation per request. Your the performance part instincts apply to your own instrumentation.</li>
       <li><strong>Timing capture:</strong> record <code>Instant::now()</code> at accept, after parse, after backend connect, at first response byte, at completion &mdash; the deltas (queue time, backend time, transfer time) tell you <em>where</em> slowness lives, which is the entire 3 a.m. question.</li>
     </ul>
   </article>
   <div class="callout"><strong>Production comparison:</strong> Nginx ships a text access log and a bare status module (detailed metrics are the paid tier); Envoy went the other way &mdash; hundreds of Prometheus metrics, native tracing, and that choice is a big reason service meshes standardized on it. HAProxy's runtime stats socket lets you inspect and even reconfigure live. The industry lesson: proxies are the best vantage point in the whole system &mdash; they see every request, every backend, every failure &mdash; so instrument yours like it's the flight recorder, because it is.</div>
 </section>
 
-<section id="level-11">
-  <h2>Level 11 &middot; Caching</h2>
+<section id="caching">
+  <h2>Caching</h2>
   <p class="lead">The fastest backend request is the one you never make. A response cache turns your proxy into a shield that absorbs repeated traffic before it touches a backend.</p>
   <article class="concept">
     <h3>HTTP's caching contract</h3>
@@ -735,26 +735,26 @@ stateDiagram-v2
     </table>
     <p><strong>Revalidation</strong> is the elegant trick: a stale cached entry isn't discarded &mdash; the proxy asks the origin <code>If-None-Match: "abc123"</code>; if unchanged, the origin answers <code>304 Not Modified</code> with <em>no body</em>, and the proxy re-stamps the cached copy fresh. One tiny round trip instead of re-transferring the payload.</p>
     <h4>What is safe to cache?</h4>
-    <p>Default: <code>GET</code> (and HEAD) with 200/301/404 status, <em>without</em> <code>Authorization</code> or <code>Set-Cookie</code>, respecting no-store/private. Never cache POST/PUT/DELETE. The cache key: <code>method + host + path + query + each Vary header value</code>. Getting the key wrong is how caches leak one user's data to another &mdash; the worst bug class in this level.</p>
+    <p>Default: <code>GET</code> (and HEAD) with 200/301/404 status, <em>without</em> <code>Authorization</code> or <code>Set-Cookie</code>, respecting no-store/private. Never cache POST/PUT/DELETE. The cache key: <code>method + host + path + query + each Vary header value</code>. Getting the key wrong is how caches leak one user's data to another &mdash; the worst bug class in this part.</p>
   </article>
   <article class="concept">
     <h3>LRU with TTL: the storage engine</h3>
     <p>Memory is finite; the cache needs an eviction policy. <strong>LRU</strong> (least-recently-used) is the standard: on insert when full, evict the entry unused the longest. The classic O(1) implementation is a hash map whose values link into a doubly-linked recency list &mdash; lookup via map, bump-to-front via list, evict from back. <strong>TTL</strong> stacks on top: entries also expire by time regardless of popularity (check expiry lazily on lookup, rather than running a sweeper).</p>
-    <p><strong>In Rust</strong>, the linked-list version is famously miserable to write safely (aliasing + mutation = the borrow checker objects &mdash; it's <em>right</em>, LRU aliasing bugs are real CVEs in C). Sane options: index-based arena (Vec slots + integer links), the <code>lru</code> crate, or a sharded map with approximate LRU &mdash; which is what concurrent production caches actually do, because one big <code>Mutex&lt;LruCache&gt;</code> serializes every request through a single lock (Level 7 lesson, again).</p>
+    <p><strong>In Rust</strong>, the linked-list version is famously miserable to write safely (aliasing + mutation = the borrow checker objects &mdash; it's <em>right</em>, LRU aliasing bugs are real CVEs in C). Sane options: index-based arena (Vec slots + integer links), the <code>lru</code> crate, or a sharded map with approximate LRU &mdash; which is what concurrent production caches actually do, because one big <code>Mutex&lt;LruCache&gt;</code> serializes every request through a single lock (performance lesson, again).</p>
     <div class="callout warn"><strong>Cache stampede (dog-piling):</strong> a popular entry expires; 1,000 concurrent requests all miss and all hit the backend at once &mdash; the cache <em>caused</em> a spike. Defenses: <strong>request coalescing</strong> (first miss fetches; the other 999 wait on it &mdash; "singleflight"), serving stale during refresh (<code>stale-while-revalidate</code>), and TTL jitter so popular keys don't expire simultaneously. Coalescing in Tokio is a lovely exercise: a map of in-flight keys to a shared watch/broadcast channel.</div>
   </article>
   <div class="callout analogy"><strong>Analogy:</strong> a coffee shop regulars' board. "Marco always orders a flat white" is pinned (cached) so the barista starts pouring on sight (cache hit). Notes older than a week get re-confirmed with a quick "same as usual?" (revalidation, 304 = thumbs-up). The board holds 20 notes; the least-glanced-at gets erased for new ones (LRU). And "no-store" is the customer who says "never write my order down" &mdash; you make it fresh, every time.</div>
 </section>
 
-<section id="level-12">
-  <h2>Level 12 &middot; Production Features</h2>
+<section id="production-features">
+  <h2>Production Features</h2>
   <p class="lead">The gap between a program and infrastructure: infrastructure changes configuration, upgrades itself, and shuts down &mdash; all without dropping a single in-flight request.</p>
   <article class="concept">
     <h3>Graceful shutdown</h3>
     <p><code>kill -9</code> mid-request means a user's upload dies at 99%. Graceful shutdown is a choreography:</p>
     <ol class="flow">
       <li><strong>Catch the signal.</strong> <code>SIGTERM</code> (polite: "please stop") and <code>SIGINT</code> (Ctrl-C). <code>SIGKILL</code> is uncatchable by design &mdash; your process just ceases. In Tokio: <code>tokio::signal</code>, awaited in a select alongside the accept loop.</li>
-      <li><strong>Stop accepting.</strong> Drop/close the listener. New connections get refused (or, in a cluster, go to your peers &mdash; Level 14).</li>
+      <li><strong>Stop accepting.</strong> Drop/close the listener. New connections get refused (or, in a cluster, go to your peers &mdash; scalability).</li>
       <li><strong>Drain.</strong> Let in-flight requests finish; on keep-alive connections, answer the current request with <code>Connection: close</code> and let it end naturally.</li>
       <li><strong>Deadline.</strong> Wait up to a <em>drain timeout</em> (10&ndash;60 s); whatever is still running gets cut &mdash; a hung client mustn't hold your deploy hostage. Tokio tools: a watch channel broadcasting "shutting down" + task counters, or <code>TaskTracker</code>/<code>JoinSet</code> awaited under <code>tokio::time::timeout</code>.</li>
     </ol>
@@ -769,7 +769,7 @@ stateDiagram-v2
   <article class="concept">
     <h3>Configuration: file, validation, hot reload</h3>
     <p>Hard-coded addresses die here. A real proxy reads a config file (<strong>TOML</strong> is the Rust-native choice; YAML is what Envoy/Traefik users expect) declaring listeners, routes, upstreams, health checks, limits &mdash; plus CLI arguments (<code>clap</code> crate) for overrides like <code>--config path</code> and <code>--validate</code> (parse-and-exit, like <code>nginx -t</code>; deploy pipelines depend on this).</p>
-    <p><strong>Hot reload</strong> re-reads config without restarting: on <code>SIGHUP</code>, parse and validate the new file &mdash; <em>reject it wholesale if invalid, keeping the old config live</em> &mdash; then atomically swap the active configuration. The Rust pattern is the payoff of Level 2's foreshadowing:</p>
+    <p><strong>Hot reload</strong> re-reads config without restarting: on <code>SIGHUP</code>, parse and validate the new file &mdash; <em>reject it wholesale if invalid, keeping the old config live</em> &mdash; then atomically swap the active configuration. The Rust pattern is the payoff of the routing part's foreshadowing:</p>
     <pre><code>active: ArcSwap&lt;Config&gt;          // or RwLock&lt;Arc&lt;Config&gt;&gt;
 request path:  let cfg = active.load();   // cheap clone of Arc, lock-free
 reload path:   active.store(Arc::new(new_cfg));  // swap; old Arc drops
@@ -779,15 +779,15 @@ reload path:   active.store(Arc::new(new_cfg));  // swap; old Arc drops
   </article>
 </section>
 
-<section id="level-13">
-  <h2>Level 13 &middot; Basic WAF</h2>
+<section id="basic-waf">
+  <h2>Basic WAF</h2>
   <p class="lead">A Web Application Firewall is a reverse proxy that grew an immune system: it inspects requests for <em>attack patterns</em>, not just protocol validity. You already built the platform &mdash; the WAF is middleware with opinions.</p>
   <article class="concept">
     <h3>What you're detecting</h3>
     <div class="grid2">
       <div class="card"><span class="tag adv">Injection</span><h4>SQL injection</h4><p>Input that escapes a query's data context into its code context: <code>' OR 1=1--</code>, <code>UNION SELECT</code>, comment tricks (<code>/**/</code>), stacked queries. Signatures: quotes + SQL keywords + comment sequences in params. Attackers evade with encoding and case games &mdash; hence normalization (below).</p></div>
       <div class="card"><span class="tag adv">Injection</span><h4>Cross-site scripting (XSS)</h4><p>Input that becomes executable script in someone's browser: <code>&lt;script&gt;</code>, event handlers (<code>onerror=</code>), <code>javascript:</code> URLs. Reflected XSS is visible in the request &mdash; which is why a proxy can catch a useful fraction of it.</p></div>
-      <div class="card"><span class="tag adv">Traversal</span><h4>Path traversal</h4><p><code>../../../etc/passwd</code> &mdash; escaping the web root via <code>..</code> sequences, including encoded (<code>%2e%2e%2f</code>), double-encoded (<code>%252e</code>), and mixed forms. Defense = canonicalize the path fully, <em>then</em> check it (your Level 2 normalization, weaponized).</p></div>
+      <div class="card"><span class="tag adv">Traversal</span><h4>Path traversal</h4><p><code>../../../etc/passwd</code> &mdash; escaping the web root via <code>..</code> sequences, including encoded (<code>%2e%2e%2f</code>), double-encoded (<code>%252e</code>), and mixed forms. Defense = canonicalize the path fully, <em>then</em> check it (your the routing part normalization, weaponized).</p></div>
       <div class="card"><span class="tag adv">Volumetric</span><h4>Bots &amp; abuse</h4><p>Credential stuffing, scraping, scanners. Heuristics: impossible or absent User-Agents, request rates beyond human capability, header fingerprints that don't match the claimed browser, known scanner signatures (sqlmap, nikto). Real products add JS challenges and ML fingerprinting &mdash; your heuristics are their first layer.</p></div>
     </div>
     <p>Plus two coarse filters that do outsized work: <strong>IP reputation</strong> (score sources by their own recent behavior: 403s, WAF hits, error rates &rarr; temp-ban repeat offenders; commercial feeds share this across customers) and <strong>geo blocking</strong> (IP&rarr;country lookup against policy; your implementation can mock the GeoIP database with a small table &mdash; the interesting part is the middleware plumbing, not the data file).</p>
@@ -808,14 +808,14 @@ reload path:   active.store(Arc::new(new_cfg));  // swap; old Arc drops
       <tr><td><strong>ModSecurity + OWASP CRS</strong></td><td>Open-source rule engine + community ruleset, anomaly scoring</td><td>Maximum transparency/tunability; you own the false-positive tuning burden</td></tr>
       <tr><td><strong>Cloudflare WAF</strong></td><td>Managed rules + ML + reputation from ~20% of the web's traffic</td><td>Network effect nobody can match; you send them your traffic</td></tr>
       <tr><td><strong>Barracuda WAF</strong></td><td>Appliance/VM with vendor-managed signatures, DLP, virtual patching</td><td>Turnkey for enterprises; opaque rules, per-appliance scaling</td></tr>
-      <tr><td><strong>Your Level 13</strong></td><td>Normalization + scored regex rules + reputation, as middleware</td><td>You understand every byte of it &mdash; which is the point</td></tr>
+      <tr><td><strong>Your the WAF part</strong></td><td>Normalization + scored regex rules + reputation, as middleware</td><td>You understand every byte of it &mdash; which is the point</td></tr>
     </tbody>
   </table>
 </section>
 
-<section id="level-14">
-  <h2>Level 14 &middot; Scalability &amp; High Availability</h2>
-  <p class="lead">One proxy instance, however fast, is a single point of failure with a ceiling. The final level: what changes when "the proxy" becomes "the proxy <em>tier</em>."</p>
+<section id="scalability">
+  <h2>Scalability &amp; High Availability</h2>
+  <p class="lead">One proxy instance, however fast, is a single point of failure with a ceiling. The final part: what changes when "the proxy" becomes "the proxy <em>tier</em>."</p>
   <article class="concept">
     <h3>Getting traffic to N proxies</h3>
     <p>Who balances the load balancers? The real-world answers, usually layered:</p>
@@ -840,11 +840,11 @@ reload path:   active.store(Arc::new(new_cfg));  // swap; old Arc drops
       <li><strong>Don't share.</strong> Routing/config: identical files pushed to all instances (or streamed from a control plane, &agrave; la Envoy xDS &mdash; note the pattern: <em>data plane</em> proxies stay simple; a separate <em>control plane</em> handles distributed truth). Health state: let each proxy learn independently &mdash; slight disagreement is harmless.</li>
       <li><strong>Share approximately.</strong> Rate limits: per-instance limits &times; N is often fine; when it isn't, an async-replicated count (Redis) gives a slightly-loose global limit. Exact distributed counting is expensive; approximate is usually the right trade.</li>
       <li><strong>Share for real (rarely).</strong> Truly global coordination &mdash; leader election for "exactly one instance renews certificates," distributed config stores &mdash; means consensus: etcd/ZooKeeper leases (a leader holds a TTL'd lease and renews; lose it and another takes over) built on Raft/Paxos. Use an existing store; implementing Raft is its own course.</li>
-      <li><strong>Sessions:</strong> the cluster answer to Level 3's affinity &mdash; externalize session state (Redis) or put it in cookies (JWT) so <em>any</em> proxy and <em>any</em> backend can serve <em>any</em> user. Statelessness is what makes horizontal scaling linear.</li>
+      <li><strong>Sessions:</strong> the cluster answer to the load balancing part's affinity &mdash; externalize session state (Redis) or put it in cookies (JWT) so <em>any</em> proxy and <em>any</em> backend can serve <em>any</em> user. Statelessness is what makes horizontal scaling linear.</li>
     </ol>
-    <div class="callout"><strong>CDN integration &mdash; know your place in the chain:</strong> in production your proxy usually sits <em>behind</em> a CDN (Cloudflare, CloudFront): the CDN handles global TLS, caching at 300 edge sites, and DDoS absorption; your tier does routing, auth, and app-specific logic. Consequences you're now equipped to reason about: the "client IP" is a CDN node (Level 5's XFF trust rules, now with a published list of trusted CDN ranges), your cache (Level 11) becomes the second layer of two, and origin pull means the CDN is just another keep-alive client of yours (Level 7's pools serve it beautifully).</div>
+    <div class="callout"><strong>CDN integration &mdash; know your place in the chain:</strong> in production your proxy usually sits <em>behind</em> a CDN (Cloudflare, CloudFront): the CDN handles global TLS, caching at 300 edge sites, and DDoS absorption; your tier does routing, auth, and app-specific logic. Consequences you're now equipped to reason about: the "client IP" is a CDN node (the proxy headers part's XFF trust rules, now with a published list of trusted CDN ranges), your cache (caching) becomes the second layer of two, and origin pull means the CDN is just another keep-alive client of yours (the performance part's pools serve it beautifully).</div>
   </article>
-  <p><strong>Where this leaves you:</strong> every level of this course reappears at cluster scale wearing a bigger hat &mdash; consistent hashing balances proxies themselves, health checks become fleet membership, config reload becomes a control plane, graceful restart becomes rolling deploys. Distributed systems aren't a different subject; they're the same subject, multiplied. You now have the vocabulary to read the Envoy architecture docs, the Maglev paper, or the Pingora blog posts as a peer rather than a tourist.</p>
+  <p><strong>Where this leaves you:</strong> every part of this course reappears at cluster scale wearing a bigger hat &mdash; consistent hashing balances proxies themselves, health checks become fleet membership, config reload becomes a control plane, graceful restart becomes rolling deploys. Distributed systems aren't a different subject; they're the same subject, multiplied. You now have the vocabulary to read the Envoy architecture docs, the Maglev paper, or the Pingora blog posts as a peer rather than a tourist.</p>
 </section>
 
 <section id="rust-map">
@@ -853,23 +853,23 @@ reload path:   active.store(Arc::new(new_cfg));  // swap; old Arc drops
   <table>
     <thead><tr><th>Rust concept</th><th>First needed at</th><th>The problem it solves there</th></tr></thead>
     <tbody>
-      <tr><td><code>Result</code>, <code>Option</code>, <code>?</code></td><td>Level 1</td><td>Every socket operation can fail; the type system forces you to decide what "fail" means, per call site.</td></tr>
-      <tr><td>Ownership &amp; move semantics</td><td>Level 1</td><td>Moving the <code>TcpStream</code> into its task makes "who closes this socket" unambiguous at compile time.</td></tr>
-      <tr><td><code>async/await</code>, <code>tokio::spawn</code></td><td>Level 1</td><td>Thousands of concurrent connections without thousands of threads.</td></tr>
-      <tr><td>Borrowing, <code>&amp;[u8]</code> slices</td><td>Level 1</td><td>Parsing HTTP without copying: header values are views into the read buffer.</td></tr>
-      <tr><td>Enums + pattern matching</td><td>Levels 1&ndash;2</td><td>Parser states, body-framing modes, route kinds &mdash; make invalid states unrepresentable.</td></tr>
-      <tr><td><code>Arc</code></td><td>Levels 2&ndash;3</td><td>Route tables and backend lists shared across all connection tasks, reference-counted.</td></tr>
-      <tr><td>Atomics (<code>AtomicUsize</code>)</td><td>Level 3</td><td>Round-robin counters and connection counts without a lock.</td></tr>
-      <tr><td><code>RwLock</code> vs <code>Mutex</code></td><td>Levels 3&ndash;4</td><td>Backend lists: many readers (requests), rare writers (health checks). Learn why not to hold either across <code>.await</code>.</td></tr>
-      <tr><td>Channels (mpsc, watch, broadcast)</td><td>Levels 4, 12</td><td>Health-check results flowing to the balancer; shutdown signals fanning out to every task.</td></tr>
-      <tr><td><code>tokio::select!</code></td><td>Levels 4, 12</td><td>"Wait for data OR timeout OR shutdown, whichever first" &mdash; the async multiplexing primitive.</td></tr>
-      <tr><td>Lifetimes (explicit)</td><td>Level 5</td><td>Zero-copy parsed requests borrowing from buffers &mdash; and learning when to stop borrowing and allocate (<code>Cow</code>).</td></tr>
-      <tr><td>Traits, trait objects, <code>Box&lt;dyn&gt;</code></td><td>Level 6</td><td>The middleware abstraction; dynamic dispatch vs monomorphized generics as an explicit engineering choice.</td></tr>
-      <tr><td>Generics + <code>AsyncRead/AsyncWrite</code> bounds</td><td>Level 8</td><td>One proxy core that runs identically over plain TCP and TLS streams.</td></tr>
-      <tr><td><code>Pin</code>, <code>Future</code>, <code>Waker</code> (mechanics)</td><td>Level 9</td><td>Understanding what the compiler generates from your async fns &mdash; the difference between using Tokio and knowing it.</td></tr>
-      <tr><td>RAII / <code>Drop</code></td><td>Levels 7, 11</td><td>Pool guards that return connections on drop; cache entries freeing on last <code>Arc</code> release. Cleanup you can't forget.</td></tr>
-      <tr><td><code>ArcSwap</code> / atomic config swap</td><td>Level 12</td><td>Lock-free hot reload: in-flight requests keep a consistent snapshot, new requests get new config.</td></tr>
-      <tr><td>Testing &amp; benchmarking (<code>#[tokio::test]</code>, criterion)</td><td>throughout</td><td>Integration tests spin up real listeners on ephemeral ports; benchmarks make Level 7 claims falsifiable.</td></tr>
+      <tr><td><code>Result</code>, <code>Option</code>, <code>?</code></td><td>Core networking</td><td>Every socket operation can fail; the type system forces you to decide what "fail" means, per call site.</td></tr>
+      <tr><td>Ownership &amp; move semantics</td><td>Core networking</td><td>Moving the <code>TcpStream</code> into its task makes "who closes this socket" unambiguous at compile time.</td></tr>
+      <tr><td><code>async/await</code>, <code>tokio::spawn</code></td><td>Core networking</td><td>Thousands of concurrent connections without thousands of threads.</td></tr>
+      <tr><td>Borrowing, <code>&amp;[u8]</code> slices</td><td>Core networking</td><td>Parsing HTTP without copying: header values are views into the read buffer.</td></tr>
+      <tr><td>Enums + pattern matching</td><td>Core networking and routing</td><td>Parser states, body-framing modes, route kinds &mdash; make invalid states unrepresentable.</td></tr>
+      <tr><td><code>Arc</code></td><td>Routing and load balancing</td><td>Route tables and backend lists shared across all connection tasks, reference-counted.</td></tr>
+      <tr><td>Atomics (<code>AtomicUsize</code>)</td><td>Load balancing</td><td>Round-robin counters and connection counts without a lock.</td></tr>
+      <tr><td><code>RwLock</code> vs <code>Mutex</code></td><td>Load balancing and health checks</td><td>Backend lists: many readers (requests), rare writers (health checks). Learn why not to hold either across <code>.await</code>.</td></tr>
+      <tr><td>Channels (mpsc, watch, broadcast)</td><td>Health checks and production features</td><td>Health-check results flowing to the balancer; shutdown signals fanning out to every task.</td></tr>
+      <tr><td><code>tokio::select!</code></td><td>Health checks and production features</td><td>"Wait for data OR timeout OR shutdown, whichever first" &mdash; the async multiplexing primitive.</td></tr>
+      <tr><td>Lifetimes (explicit)</td><td>Proxy headers</td><td>Zero-copy parsed requests borrowing from buffers &mdash; and learning when to stop borrowing and allocate (<code>Cow</code>).</td></tr>
+      <tr><td>Traits, trait objects, <code>Box&lt;dyn&gt;</code></td><td>Middleware</td><td>The middleware abstraction; dynamic dispatch vs monomorphized generics as an explicit engineering choice.</td></tr>
+      <tr><td>Generics + <code>AsyncRead/AsyncWrite</code> bounds</td><td>Security and TLS</td><td>One proxy core that runs identically over plain TCP and TLS streams.</td></tr>
+      <tr><td><code>Pin</code>, <code>Future</code>, <code>Waker</code> (mechanics)</td><td>OS internals</td><td>Understanding what the compiler generates from your async fns &mdash; the difference between using Tokio and knowing it.</td></tr>
+      <tr><td>RAII / <code>Drop</code></td><td>Performance and caching</td><td>Pool guards that return connections on drop; cache entries freeing on last <code>Arc</code> release. Cleanup you can't forget.</td></tr>
+      <tr><td><code>ArcSwap</code> / atomic config swap</td><td>Production features</td><td>Lock-free hot reload: in-flight requests keep a consistent snapshot, new requests get new config.</td></tr>
+      <tr><td>Testing &amp; benchmarking (<code>#[tokio::test]</code>, criterion)</td><td>throughout</td><td>Integration tests spin up real listeners on ephemeral ports; benchmarks make the performance part claims falsifiable.</td></tr>
     </tbody>
   </table>
 </section>
@@ -891,7 +891,7 @@ CRLF                                CRLF
   </div>
   <h3>The hop-by-hop headers (strip on forward, always)</h3>
   <p><code>Connection</code> &middot; <code>Keep-Alive</code> &middot; <code>Proxy-Authenticate</code> &middot; <code>Proxy-Authorization</code> &middot; <code>TE</code> &middot; <code>Trailer</code> &middot; <code>Transfer-Encoding</code> &middot; <code>Upgrade</code> &mdash; plus anything named in the <code>Connection</code> header's value.</p>
-  <h3>Level-by-level design defaults</h3>
+  <h3>Part-by-part design defaults</h3>
   <table>
     <thead><tr><th>Decision</th><th>Sane default</th><th>Because</th></tr></thead>
     <tbody>
@@ -970,12 +970,12 @@ cargo flamegraph / cargo bench             # find the real bottleneck</code></pr
 <section id="faq">
   <h2>FAQ</h2>
   <div class="qa"><p class="q">Why build this in Rust instead of Go or C?</p><p class="a">C is the incumbent (Nginx/HAProxy) but every buffer is a potential CVE; Go is productive but GC pauses and less-explicit control show at the tail. Rust gives C-class performance with compile-time memory/thread safety &mdash; and the industry agrees: Cloudflare replaced Nginx with Rust (Pingora/River), AWS and Microsoft ship Rust in networking infrastructure. Bonus: the borrow checker is a systems-programming tutor &mdash; every fight with it is a real aliasing bug you didn't ship.</p></div>
-  <div class="qa"><p class="q">Why not just use Hyper/Axum from day one?</p><p class="a">Because the course goal is understanding, and Hyper's excellence hides exactly the parts you're here to learn (framing, keep-alive, pooling). Level 1 builds HTTP handling by hand; once you've earned the knowledge, swapping in <code>httparse</code> or Hyper is a legitimate engineering choice you'll make with open eyes &mdash; that's the "explain first, then use abstractions" rule from Build.md.</p></div>
-  <div class="qa"><p class="q">Reverse proxy, load balancer, API gateway, CDN &mdash; what's the actual difference?</p><p class="a">One machine, different job titles. A load balancer is a reverse proxy emphasizing distribution (Levels 3&ndash;4). An API gateway is one emphasizing per-API policy: auth, quotas, transformation (Levels 5&ndash;6). A CDN is thousands of caching reverse proxies scattered geographically (Levels 11+14). You're building the genus; those are species.</p></div>
+  <div class="qa"><p class="q">Why not just use Hyper/Axum from day one?</p><p class="a">Because the course goal is understanding, and Hyper's excellence hides exactly the parts you're here to learn (framing, keep-alive, pooling). The core networking part builds HTTP handling by hand; once you've earned the knowledge, swapping in <code>httparse</code> or Hyper is a legitimate engineering choice you'll make with open eyes &mdash; that's the "explain first, then use abstractions" rule from the course outline.</p></div>
+  <div class="qa"><p class="q">Reverse proxy, load balancer, API gateway, CDN &mdash; what's the actual difference?</p><p class="a">One machine, different job titles. A load balancer is a reverse proxy emphasizing distribution (load balancing and health checks). An API gateway is one emphasizing per-API policy: auth, quotas, transformation (proxy headers and middleware). A CDN is thousands of caching reverse proxies scattered geographically (Parts 11+14). You're building the genus; those are species.</p></div>
   <div class="qa"><p class="q">Where do HTTP/2 and HTTP/3 fit?</p><p class="a">Conceptually everything transfers: routing, balancing, headers, caching are unchanged. Mechanically, HTTP/2 replaces text framing with binary frames and multiplexes streams over one connection (head-of-line blocking moves to TCP); HTTP/3/QUIC moves transport to UDP with per-stream delivery and built-in TLS. Production proxies typically speak H2/H3 to clients and HTTP/1.1 to backends. This course masters H1 first because you can read it with netcat &mdash; the learning loop is 10&times; tighter.</p></div>
   <div class="qa"><p class="q">How production-ready will the final result be?</p><p class="a">Real enough to front actual apps on your infrastructure: TLS, health-checked balancing, metrics, graceful deploys, tests and benchmarks. Not Nginx: you'll lack years of protocol edge cases, exotic modules, and battle-tested H2/H3 stacks. The honest claim is "production-inspired and genuinely usable" &mdash; and, more valuably, you'll <em>understand</em> the tools you do deploy at a level most engineers never reach.</p></div>
-  <div class="qa"><p class="q">macOS vs Linux &mdash; does developing on the Mac change anything?</p><p class="a">Tokio abstracts it: your code is identical. Underneath, macOS uses kqueue where Linux uses epoll (Level 9 covers both), tooling differs slightly (<code>lsof</code> over <code>ss</code>, <code>tcpdump -i lo0</code>), and Linux-only tricks (io_uring, some socket options) won't apply locally. Benchmark numbers differ across kernels &mdash; but every concept and all your Rust transfers 1:1.</p></div>
-  <div class="qa"><p class="q">What order should I actually study/build in?</p><p class="a">Follow the levels in order &mdash; they're sequenced so each has exactly one new hard thing. Within a level: read its section here, sketch the design yourself, implement, test with curl/nc, run the module quiz, and only then advance. Levels 9 and 14 are theory-heavy checkpoints; everything else lands as code in <code>rproxy</code>.</p></div>
+  <div class="qa"><p class="q">macOS vs Linux &mdash; does developing on the Mac change anything?</p><p class="a">Tokio abstracts it: your code is identical. Underneath, macOS uses kqueue where Linux uses epoll (OS internals covers both), tooling differs slightly (<code>lsof</code> over <code>ss</code>, <code>tcpdump -i lo0</code>), and Linux-only tricks (io_uring, some socket options) won't apply locally. Benchmark numbers differ across kernels &mdash; but every concept and all your Rust transfers 1:1.</p></div>
+  <div class="qa"><p class="q">What order should I actually study/build in?</p><p class="a">Follow the parts in order &mdash; they're sequenced so each has exactly one new hard thing. Within a part: read its section here, sketch the design yourself, implement, test with curl/nc, answer the questions, and only then advance. OS internals and scalability are theory-heavy checkpoints; everything else lands as code in <code>rproxy</code>.</p></div>
 </section>
 
 <section id="reading">
@@ -983,27 +983,27 @@ cargo flamegraph / cargo bench             # find the real bottleneck</code></pr
   <h3>Specifications (the ground truth)</h3>
   <ul>
     <li><strong>RFC 9110 &mdash; HTTP Semantics</strong> and <strong>RFC 9112 &mdash; HTTP/1.1</strong>: the current canonical spec (obsoleting 7230&ndash;7235). Read &sect;7 of 9112 on message parsing before writing your parser.</li>
-    <li><strong>RFC 7239</strong> &mdash; the standardized <code>Forwarded</code> header; <strong>RFC 9111</strong> &mdash; HTTP caching (Level 11's rulebook); <strong>RFC 8446</strong> &mdash; TLS 1.3.</li>
+    <li><strong>RFC 7239</strong> &mdash; the standardized <code>Forwarded</code> header; <strong>RFC 9111</strong> &mdash; HTTP caching (the caching part's rulebook); <strong>RFC 8446</strong> &mdash; TLS 1.3.</li>
   </ul>
   <h3>Production systems (read the engineers, not just the docs)</h3>
   <ul>
     <li><em>The Architecture of Open Source Applications</em> &mdash; the Nginx chapter: the event-driven worker design explained by its own developers.</li>
     <li>Envoy's architecture docs (envoyproxy.io) &mdash; threading model, xDS, outlier detection; the best-documented modern proxy.</li>
     <li>Cloudflare blog: the Pingora announcement and open-sourcing posts &mdash; why they left Nginx and how Rust+Tokio structure a planet-scale proxy (your project's closest professional relative).</li>
-    <li>Google's <em>Maglev</em> paper &mdash; the L4/consistent-hashing layer under everything (Level 14).</li>
+    <li>Google's <em>Maglev</em> paper &mdash; the L4/consistent-hashing layer under everything (scalability).</li>
     <li>The HAProxy configuration manual's opening chapters &mdash; a masterclass in load-balancing and timeout taxonomy hiding inside reference docs.</li>
   </ul>
   <h3>Rust &amp; async</h3>
   <ul>
-    <li><em>Async Book</em> (rust-lang.github.io/async-book) &mdash; futures, Pin, wakers from first principles; pairs exactly with Level 9.</li>
+    <li><em>Async Book</em> (rust-lang.github.io/async-book) &mdash; futures, Pin, wakers from first principles; pairs exactly with the OS internals part.</li>
     <li>Tokio tutorial (tokio.rs) &mdash; especially the "mini-redis" walkthrough and the shared-state chapter.</li>
-    <li>Alice Ryhl's blog posts on Tokio (blocking, shutdown patterns) &mdash; canonical answers to the exact problems Levels 7 and 12 raise.</li>
+    <li>Alice Ryhl's blog posts on Tokio (blocking, shutdown patterns) &mdash; canonical answers to the exact problems performance and production features raise.</li>
     <li><em>Rust for Rustaceans</em> (Gjengset) &mdash; the intermediate-Rust book for when traits/lifetimes get real; his "Crust of Rust" videos too.</li>
   </ul>
   <h3>Classics</h3>
   <ul>
-    <li>Dan Kegel's <em>The C10K Problem</em> &mdash; the historical document that framed everything Level 9 solves.</li>
-    <li><em>The Tail at Scale</em> (Dean &amp; Barroso) &mdash; why p99 rules your life (Level 10).</li>
+    <li>Dan Kegel's <em>The C10K Problem</em> &mdash; the historical document that framed everything the OS internals part solves.</li>
+    <li><em>The Tail at Scale</em> (Dean &amp; Barroso) &mdash; why p99 rules your life (observability).</li>
     <li>Beej's Guide to Network Programming &mdash; sockets from zero, the friendly way.</li>
   </ul>
 </section>
@@ -1012,7 +1012,7 @@ cargo flamegraph / cargo bench             # find the real bottleneck</code></pr
 </div>
 
 <footer>
-  <p>Build Your Own Reverse Proxy &mdash; Knowledge Base &bull; Built 2026-07-26</p>
+  <p>Build Your Own Reverse Proxy &mdash; Knowledge Base</p>
   <p class="muted">Companion to the <code>rproxy</code> Rust project in <code>~/MySpace/Reverse_Proxy</code>. Production-system details (Nginx, Envoy, HAProxy, Cloudflare Pingora) are described as of early 2026 &mdash; verify against current docs when precision matters.</p>
 </footer>
 </body>

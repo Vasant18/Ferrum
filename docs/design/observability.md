@@ -1,12 +1,9 @@
-# Level 10 — Observability: Design
+# Observability: Design
 
-**Date:** 2026-08-24
-**Course level:** 10 of 14 (`Build.md` LEVEL 10 — Observability; knowledge base § "Level 10 · Observability")
-**Follows:** Level 9 (OS Internals — theory, no code)
 
 ## Scope
 
-The knowledge base frames this level as the 3 a.m. question: "the site is slow"
+The knowledge base frames this part as the 3 a.m. question: "the site is slow"
 must resolve to *which backend, which route, which percentile* in 30 seconds.
 Three pillars, proxy edition:
 
@@ -16,7 +13,7 @@ Three pillars, proxy edition:
    every request, exposed on `GET /metrics` in Prometheus text format.
 3. **Traces** — per-stage timing (parse → route → backend connect → first
    byte → done) attached to the access log and the histograms, correlated by
-   the request ID Level 6 already propagates.
+   the request ID the middleware part already propagates.
 
 Explicitly **out of scope** (decided at design time):
 
@@ -26,26 +23,26 @@ Explicitly **out of scope** (decided at design time):
   if a downstream service learns to speak traceparent.
 - **The `tracing`/`metrics`/`prometheus` crates.** See Decision 1.
 - **Log files / rotation.** Ferrum writes stdout/stderr; files are the
-  supervisor's job (Level 12 territory, and the twelve-factor position).
+  supervisor's job (production features territory, and the twelve-factor position).
 
 ## Decisions
 
 ### 1. From scratch — zero new dependencies
 
-The lessons of this level *are* the internals: the Prometheus text exposition
+The lessons of this part *are* the internals: the Prometheus text exposition
 format, why histograms are pre-allocated buckets rather than stored samples,
 why counters must be atomics and never a mutex on the hot path. Pulling in the
-`metrics` crate turns all of that into invisible config. Unlike Level 8's
+`metrics` crate turns all of that into invisible config. Unlike the security and TLS part's
 crypto, nothing here is dangerous to hand-roll — a wrong histogram bucket is a
 wrong number on a graph, not a security hole.
 
 The knowledge base recommends Rust's `tracing` crate because spans follow
-tasks across await points. That solves a problem Ferrum does not have: Level 9
+tasks across await points. That solves a problem Ferrum does not have: The OS internals part
 established the entire request lifecycle lives in **one task** (`serve_one`),
 with only 3 of 13 files holding a production `.await`. A request-scoped timing
 struct passed down the call path does the same job with zero magic.
 
-`Cargo.toml` stays: regex (L2), rustls family (L8, crypto is forbidden to
+`Cargo.toml` stays: regex (routing), rustls family (security and TLS, crypto is forbidden to
 hand-roll), everything else ours.
 
 ### 2. Separate admin listener, off by default
@@ -86,7 +83,7 @@ Field notes:
   existing monotonic `ReqCtx::started`. Wall time for correlation with other
   systems, monotonic for arithmetic — never mix the two jobs.
 - JSON strings are escaped by a small hand-rolled escaper (quotes, backslash,
-  control bytes). Request targets are attacker-controlled; the L6 lesson about
+  control bytes). Request targets are attacker-controlled; the middleware lesson about
   log injection now applies to JSON validity.
 - Numbers are emitted bare; absent optionals are `null` or `"-"` matching the
   old line's conventions (`user` keeps `"-"` since it is a string field).
@@ -100,7 +97,7 @@ stderr with a global level set by `--log-level LEVEL` (default `info`).
 Existing `eprintln!` call sites in `proxy.rs`, `main.rs`, `balancer.rs`,
 `health.rs`, `tls.rs` migrate to it; the `[peer]`-prefixed diagnostic
 `println!`s in the request path become `debug!` (today they are unconditional
-noise on every request — after this level, silence at the default level).
+noise on every request — after this part, silence at the default level).
 Format stays one human-readable line with a level tag and timestamp; the
 *access* log is the machine-parseable stream, the error log is for humans.
 
@@ -118,7 +115,7 @@ New `metrics.rs`, a `Metrics` struct created once in `main` and shared as
   locking at record time. Status class rather than raw code keeps the
   cardinality at 5 per upstream, honest to Prometheus practice.
 - **Gauges** (`AtomicI64`): `active_connections` (inc on accept, dec on drop —
-  piggybacks on L8's `ConnLimiter` guard), `healthy_backends{upstream}`
+  piggybacks on the security and TLS part's `ConnLimiter` guard), `healthy_backends{upstream}`
   (maintained by the breaker transitions in `balancer.rs`).
 - **Histogram**: `request_duration_seconds` per upstream + one `all` series.
   Fixed buckets `[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, +Inf]` — each an
@@ -150,7 +147,7 @@ question.
 
 Degrades to `"status":"degraded"` (still 200 — the *proxy* is alive) when any
 upstream has zero healthy backends. This is Ferrum's own readiness signal for
-*its* supervisors, distinct from L4's outbound probes of backends.
+*its* supervisors, distinct from the health checks part's outbound probes of backends.
 
 ## Components
 
@@ -171,7 +168,7 @@ record with `upstream="-"`).
 
 ## Error handling
 
-- Admin listener bind failure at startup = fatal, same posture as the L8 TLS
+- Admin listener bind failure at startup = fatal, same posture as the security and TLS TLS
   guardrails (fail before announcing service).
 - Admin connections get a 5 s overall deadline (read + write) — it is not
   exempt from slowloris thinking, but a full `ConnLimiter` is overkill for a
@@ -187,7 +184,7 @@ record with `upstream="-"`).
   admin request-line parsing (path extraction, junk rejection).
 - Existing 214 tests must stay green (ReqCtx gains fields with defaults; the
   old access-log tests update to parse JSON).
-- Live verification (documented in PROGRESS.md like every level): run proxy +
+- Live verification (documented in PROGRESS.md like every part): run proxy +
   two backends, drive traffic including 404s/401s/a killed backend; verify the
   JSON log with `jq`, scrape `/metrics` and check counters move and histogram
   buckets are cumulative, check `/health` degrades when a backend dies and
