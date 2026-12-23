@@ -1,0 +1,68 @@
+@startuml
+title Ferrum: the modules of rproxy, and who calls whom
+skinparam componentStyle rectangle
+skinparam defaultFontName Helvetica
+skinparam shadowing false
+actor Client
+actor Operator
+node "Backends" as be
+
+package "rproxy" {
+  component "main\naccept loop, signals,\nreload, drain" as main
+  component "security\nallow and deny lists,\nconnection limits" as sec
+  component "tls\nrustls termination,\nmTLS" as tls
+  component "conn\nbuffered connection,\ndeadlines" as conn
+  component "http\nHTTP/1.1 parsing\nand framing" as http
+  component "proxy\none exchange,\nend to end" as proxy
+  component "router\nroute table" as router
+  package "middleware" {
+    component "log, request-id" as observe
+    component "ratelimit\ntoken buckets" as rl
+    component "auth, authz" as auth
+  }
+  package "waf" {
+    component "normalize" as norm
+    component "rules and scoring" as wafm
+    component "reputation" as rep
+  }
+  component "cache\nLRU store, RFC 9111\nrules" as cache
+  component "rewrite\nforwarded headers,\nHost and path" as rewrite
+  package "balancer" {
+    component "upstreams, algorithms,\nconnection pool" as bal
+    component "breaker" as brk
+  }
+  component "health\nprobers" as health
+  component "config\nTOML subset" as config
+  component "metrics" as metrics
+  component "logging" as logging
+  component "admin\n/metrics, /health" as admin
+}
+
+Client --> main
+main --> sec
+main --> tls
+main --> proxy
+proxy --> conn
+proxy --> http
+proxy --> router
+proxy --> observe
+proxy --> wafm
+wafm --> norm
+wafm --> rep
+proxy --> rl
+proxy --> auth
+proxy --> cache
+proxy --> rewrite
+proxy --> bal
+bal --> brk
+bal --> be
+health --> be
+health --> brk
+main --> config
+main --> health
+proxy --> metrics
+Operator --> admin
+admin --> metrics
+admin --> cache
+admin --> bal
+@enduml

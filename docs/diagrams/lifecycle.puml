@@ -1,0 +1,30 @@
+@startuml
+title Ferrum's life: start, reload, drain
+skinparam defaultFontName Helvetica
+skinparam shadowing false
+start
+:read flags, and the config file if given;
+:build the routes, upstreams, middleware and TLS;
+if (--validate?) then (yes)
+  :report, bind nothing, exit;
+  stop
+endif
+:bind the listener, and the admin port if --admin is set;
+:start a health prober per upstream;
+repeat
+  :accept a connection, or a signal;
+  if (SIGHUP?) then (yes)
+    :rebuild everything from the config file;
+    if (it builds?) then (yes)
+      :swap the route table whole\n(requests in flight keep the old one);
+    else (no)
+      :log the error, the old config stays live;
+    endif
+  endif
+repeat while (SIGTERM or SIGINT?) is (no)
+->yes;
+:stop accepting;
+:answer requests in flight with Connection: close;
+:wait for them, up to the drain deadline\n(a second signal skips the wait);
+stop
+@enduml

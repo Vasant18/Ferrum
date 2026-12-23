@@ -1,0 +1,45 @@
+@startuml
+title One request through Ferrum
+skinparam defaultFontName Helvetica
+skinparam shadowing false
+autonumber
+participant Client
+participant "Accept loop" as A
+participant "Connection task" as T
+participant Router as R
+participant "Middleware chain" as M
+participant Cache as C
+participant "Balancer and pool" as B
+participant Backend
+
+Client -> A : connect
+A -> A : allow and deny lists, connection limits
+A -> T : spawn
+T -> T : TLS handshake under a deadline, if HTTPS
+Client -> T : request head
+T -> T : parse, header and size limits, smuggling checks
+T -> R : host, path, method
+alt no route
+  T --> Client : 404
+end
+T -> M : request phase: log, request-id, WAF, rate limit, auth, authz
+alt rejected
+  M --> T : 403, 401 or 429, back through the middleware it entered
+  T --> Client : the rejection
+end
+T -> C : lookup, on a caching route
+alt fresh hit
+  C --> T : stored response
+  T --> Client : response
+else miss, or stale
+  T -> T : rewrite the head: X-Forwarded-*, Host, path
+  T -> B : lease a server (algorithm, breaker), a pooled connection
+  B -> Backend : forward, with a conditional request if stale
+  Backend --> T : response
+  T -> B : outcome to the breaker, connection back to the pool
+  T -> M : response phase, in reverse
+  T -> T : the route's rules, framing
+  T -> C : store, if cacheable
+  T --> Client : response
+end
+@enduml

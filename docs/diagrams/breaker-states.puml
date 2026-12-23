@@ -1,0 +1,13 @@
+@startuml
+title A backend server's circuit breaker
+skinparam defaultFontName Helvetica
+skinparam shadowing false
+[*] --> Closed
+Closed : serves traffic
+Closed --> Open : fail_threshold failures in a row,\nfrom requests or probes
+Open : no traffic; a cooldown runs
+Open --> HalfOpen : cooldown over; the prober's trial
+HalfOpen : no traffic; probes only
+HalfOpen --> Closed : success_threshold probes succeed
+HalfOpen --> Open : a trial fails; the cooldown doubles,\nup to backoff_max
+@enduml
